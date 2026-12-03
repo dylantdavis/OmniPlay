@@ -1,0 +1,2021 @@
+/* OmniPlay — game library dashboard
+   Load AFTER output.css so these rules win ties. */
+
+@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Figtree:wght@400;500;600&display=swap");
+
+:root {
+    /* Site plan palette: coolors.co/0b0f12-23433d-718896-91d39f-f5f6f4 */
+    --night: #0b0f12;       /* primary */
+    --forest: #23433d;      /* secondary */
+    --slate: #718896;       /* accent 1 */
+    --mint: #91d39f;        /* accent 2 */
+    --paper: #f5f6f4;       /* light neutral from the palette URL */
+
+    --surface: #141d21;     /* night lifted slightly */
+    --raised: #1c282c;
+    --line: #26383b;
+    --ink: var(--paper);
+    --muted: #9fb1bc;       /* slate lightened for body-text contrast */
+
+    --accent: var(--mint);      /* primary actions */
+    --progress: #f2c46d;   /* in progress */
+    --done: var(--mint);        /* completed */
+
+    --font-display: "Outfit", "Trebuchet MS", sans-serif;
+    --font-body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+    --radius-sm: 6px;
+    --radius-lg: 18px;
+    --sidebar-w: 250px;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: var(--sidebar-w) 1fr;
+    grid-template-rows: 1fr auto;
+    grid-template-areas:
+        "sidebar main"
+        "sidebar footer";
+    background: var(--night);
+    color: var(--ink);
+    font-family: var(--font-body);
+    line-height: 1.6;
+}
+
+a {
+    color: inherit;
+}
+
+:focus-visible {
+    outline: 3px solid var(--mint);
+    outline-offset: 3px;
+}
+
+/* ---------- Sidebar: logo (top) / nav (middle) / profile (bottom) ---------- */
+
+.sidebar {
+    grid-area: sidebar;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+    padding: 1.5rem 1rem;
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+}
+
+
+.navbar {
+    flex: 1;               /* pushes the profile button to the bottom */
+    overflow-y: auto;
+}
+
+.nav-links {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.nav-links a {
+    display: block;
+    padding: 0.65rem 0.9rem;
+    border-left: 3px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    font-weight: 500;
+    text-decoration: none;
+    transition: background 0.15s, color 0.15s;
+}
+
+.nav-links a:hover {
+    background: var(--raised);
+    color: var(--ink);
+}
+
+.nav-links a[aria-current="page"] {
+    background: var(--raised);
+    border-left-color: var(--accent);
+    color: var(--ink);
+}
+
+.profile-btn {
+    align-self: flex-start;
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    margin-left: 0.5rem;
+    border-radius: 50%;
+    background: var(--raised);
+    border: 2px solid var(--line);
+    color: var(--ink);
+    font-size: 0.62rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.profile-btn:hover {
+    border-color: var(--accent);
+    background: var(--line);
+}
+
+/* ---------- Main / dashboard ---------- */
+
+main {
+    grid-area: main;
+    padding: clamp(1.25rem, 3vw, 2.75rem);
+}
+
+.dashboard {
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+.dashboard > h1 {
+    margin: 0 0 0.5rem;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: clamp(2.2rem, 5vw, 3.6rem);
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+}
+
+.dashboard > p {
+    max-width: 62ch;
+    margin: 0 0 2rem;
+    color: var(--muted);
+}
+
+/* ---------- Search + Add ---------- */
+
+div.search-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 2rem;
+}
+
+form.search-bar {
+    display: flex;
+    flex: 1 1 320px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    transition: border-color 0.15s;
+}
+
+form.search-bar:focus-within {
+    border-color: var(--accent);
+}
+
+form.search-bar input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.8rem 1.1rem;
+    background: transparent;
+    border: 0;
+    color: var(--ink);
+    font: inherit;
+}
+
+form.search-bar input::placeholder {
+    color: var(--muted);
+}
+
+form.search-bar input:focus-visible {
+    outline: none; /* focus ring is on the wrapper */
+}
+
+form.search-bar button {
+    display: grid;
+    place-items: center;
+    padding: 0 1.1rem;
+    background: transparent;
+    border: 0;
+    color: var(--muted);
+    cursor: pointer;
+    transition: color 0.15s;
+}
+
+form.search-bar button:hover {
+    color: var(--accent);
+}
+
+div.search-bar > button {
+    padding: 0.8rem 1.6rem;
+    background: var(--accent);
+    border: 0;
+    border-radius: var(--radius-lg);
+    color: var(--night);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.12s, filter 0.15s;
+}
+
+div.search-bar > button:hover {
+    filter: brightness(1.08);
+}
+
+div.search-bar > button:active {
+    transform: scale(0.97);
+}
+
+/* ---------- Stats ---------- */
+/* Left edge: white = all games, slate = in progress, mint = completed. */
+
+#stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-bottom: 2.5rem;
+}
+
+#stats article {
+    padding: 1.25rem 1.5rem;
+    background: var(--surface);
+    border-radius: var(--radius-lg);
+    border-left: 8px solid var(--line);
+}
+
+#total-games       { border-left-color: var(--paper); }
+#in-progress       { border-left-color: var(--progress); }
+#total-completed   { border-left-color: var(--done); }
+
+#stats h2 {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.95rem;
+    font-weight: 500;
+}
+
+#stats p {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 3rem;
+    line-height: 1.1;
+}
+
+/* ---------- Filter (segmented control) ---------- */
+
+#filter-buttons {
+    display: inline-flex;
+    gap: 0.25rem;
+    margin-bottom: 1.5rem;
+    padding: 0.3rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+}
+
+#filter-buttons button {
+    padding: 0.5rem 1.2rem;
+    background: transparent;
+    border: 0;
+    border-radius: calc(var(--radius-lg) - 4px);
+    color: var(--muted);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+#filter-buttons button:hover {
+    color: var(--ink);
+}
+
+#filter-buttons button.active,
+#filter-buttons button[aria-pressed="true"] {
+    background: var(--raised);
+    color: var(--ink);
+}
+
+/* ---------- Game panels ---------- */
+
+#game-panels {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 1.25rem;
+}
+
+#game-panels article {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    aspect-ratio: 3 / 4;
+    padding: 1.25rem;
+    background: linear-gradient(180deg, var(--raised) 0%, var(--surface) 100%);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    transition: border-color 0.15s, transform 0.15s;
+}
+
+#game-panels article:hover {
+    border-color: var(--accent);
+    transform: translateY(-3px);
+}
+
+#game-panels h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+/* ---------- Footer ---------- */
+
+footer {
+    grid-area: footer;
+    padding: 1.25rem 1.75rem;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.875rem;
+    text-align: center;
+}
+
+footer p {
+    margin: 0;
+}
+
+
+/* (reduced-motion rules moved to the data-motion block at the end of this file) */
+
+/* ==========================================================================
+   OmniPlay additions (mobile first)
+   ========================================================================== */
+
+/* Body layout: one column on small screens, sidebar + main from 800px. */
+body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas:
+        "sidebar"
+        "main"
+        "footer";
+}
+
+@media (min-width: 800px) {
+    body {
+        grid-template-columns: var(--sidebar-w) 1fr;
+        grid-template-rows: 1fr auto;
+        grid-template-areas:
+            "sidebar main"
+            "sidebar footer";
+    }
+}
+
+/* ==========================================================================
+   OmniPlay additions — APPEND to the bottom of main.css
+   (also do the three small edits to main.css listed in NOTES.md)
+   Mobile first: base styles are for small screens, min-width queries add the rest.
+   ========================================================================== */
+
+/* Lets the sidebar column width animate smoothly (desktop rail). */
+@property --sidebar-w {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 250px;
+}
+
+:root {
+    --bar-h: 64px;
+    --rail-w: 76px;
+    --danger: #ffb4ab; /* new token: errors (no red existed in the palette) */
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+html.nav-locked {
+    overflow: hidden; /* body scroll lock while the drawer is open */
+}
+
+body {
+    transition: --sidebar-w 0.4s var(--ease-out);
+}
+
+body[data-rail="collapsed"] {
+    --sidebar-w: var(--rail-w);
+}
+
+body.is-resizing *,
+body.is-resizing {
+    transition: none !important; /* no animation when the layout switches at 800px */
+}
+
+/* ---------- Utilities ---------- */
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+.skip-link {
+    position: fixed;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 200;
+    padding: 0.75rem 1.1rem;
+    min-height: 44px;
+    background: var(--accent);
+    color: var(--night);
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    transform: translateY(-200%);
+}
+
+.skip-link:focus {
+    transform: none;
+}
+
+#game-panels:focus {
+    outline: none; /* focus is parked here programmatically after a card disappears */
+}
+
+/* Outlines would be clipped by overflow containers, so draw them inside. */
+.navbar :focus-visible,
+.sidebar :focus-visible,
+.game-card :focus-visible {
+    outline-offset: -3px;
+}
+
+/* ---------- Header bar (mobile) / sidebar (desktop) ---------- */
+
+.sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    height: var(--bar-h);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0 1rem 0 0.5rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+}
+
+/* The logo is a button now. */
+.logo {
+    position: relative;
+    z-index: 2; /* stays above the open drawer */
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0 0.5rem;
+    background: none;
+    border: 0;
+    border-radius: var(--radius-lg);
+    color: var(--ink);
+    line-height: 1;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.logo-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--accent);
+    transition: transform 0.6s var(--ease-spring);
+}
+
+.logo-mark svg {
+    width: 30px;
+    height: 30px;
+}
+
+/* The logo is the toggle indicator: it turns a quarter-turn when open. */
+.logo[aria-expanded="true"] .logo-mark {
+    transform: rotate(90deg);
+}
+
+.profile-btn {
+    position: relative;
+    z-index: 0;
+    flex: none;
+    margin-left: 0;
+    width: 44px;
+    height: 44px;
+}
+
+/* ---------- Drawer (mobile) ---------- */
+
+.navbar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 1;
+    flex: none;
+    width: min(84vw, 320px);
+    padding: calc(var(--bar-h) + 0.75rem) 0.75rem 1.5rem;
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+    /* first shadow fills the gap the spring overshoot would show on the left */
+    box-shadow: -80px 0 0 0 var(--surface),
+        12px 0 32px color-mix(in srgb, var(--night) 70%, transparent);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y; /* horizontal gestures reach our swipe code */
+    transform: translate3d(-100%, 0, 0);
+    visibility: hidden; /* closed links are also removed from the tab order */
+    transition: transform 0.28s cubic-bezier(0.4, 0, 1, 1) 0.08s, visibility 0s linear 0.36s;
+}
+
+.navbar[data-state="open"] {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.5s var(--ease-spring), visibility 0s;
+}
+
+.navbar.is-dragging {
+    transition: none !important;
+}
+
+/* Links stagger in (~40ms apart) and out in reverse. --i and --n are set by script.js. */
+.nav-links {
+    width: auto;
+    flex-direction: column;
+}
+
+.nav-links li {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+    transition: opacity 0.15s ease calc((var(--n, 5) - 1 - var(--i, 0)) * 20ms),
+        transform 0.15s ease calc((var(--n, 5) - 1 - var(--i, 0)) * 20ms);
+}
+
+.navbar[data-state="open"] .nav-links li {
+    opacity: 1;
+    transform: none;
+    transition: opacity 0.3s ease calc(120ms + var(--i, 0) * 40ms),
+        transform 0.45s var(--ease-out) calc(120ms + var(--i, 0) * 40ms);
+}
+
+.nav-links a {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 48px;
+    border-bottom: 0;
+}
+
+.nav-icon,
+.btn-icon {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* Backdrop */
+.scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.3s ease, visibility 0s linear 0.3s;
+}
+
+.scrim[data-state="open"] {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity 0.3s ease, visibility 0s;
+}
+
+.scrim.is-dragging {
+    transition: none !important;
+}
+
+/* ---------- Search, filters (touch targets) ---------- */
+
+form.search-bar input,
+form.search-bar button {
+    min-height: 48px;
+}
+
+#filter-buttons button {
+    min-height: 44px;
+}
+
+.filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+}
+
+.filter-row #filter-buttons {
+    margin-bottom: 0;
+}
+
+.platform-select,
+.status-select,
+.game-dialog select,
+.game-dialog input {
+    min-height: 44px;
+    padding: 0 0.75rem;
+    background: var(--surface);
+    color: var(--ink);
+    /* --line is too faint (1.7:1) for a field border; slate is 4.8:1 on --surface */
+    border: 1px solid var(--slate);
+    border-radius: var(--radius-sm);
+    font: inherit;
+}
+
+.platform-select {
+    border-radius: var(--radius-lg);
+    padding-inline: 1rem;
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+    min-height: 44px;
+    padding: 0 1.25rem;
+    border-radius: var(--radius-lg);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btn-primary {
+    background: var(--accent);
+    border: 2px solid var(--accent);
+    color: var(--night);
+}
+
+.btn-secondary {
+    background: transparent;
+    border: 2px solid var(--slate);
+    color: var(--ink);
+}
+
+div.search-bar > button {
+    position: relative;
+    overflow: hidden;
+    min-height: 48px;
+}
+
+.ripple {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--night) 35%, transparent);
+}
+
+/* ---------- Game cards ---------- */
+
+#game-panels {
+    grid-template-columns: 1fr;
+}
+
+#game-panels article.game-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    aspect-ratio: 16 / 10;
+    padding: 0;
+    overflow: hidden;
+    transition: transform 0.15s ease-out, border-color 0.15s;
+}
+
+#game-panels article.game-card:hover {
+    transform: none; /* tilt is handled in JS; avoids two transforms fighting */
+}
+
+.card-cover {
+    position: absolute;
+    inset: 0;
+}
+
+.card-img,
+.card-fallback {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.card-img {
+    object-fit: cover;
+}
+
+.card-fallback {
+    display: grid;
+    place-items: center;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: clamp(2.5rem, 8vw, 3.5rem);
+    color: var(--ink);
+}
+
+.hue-0 { background: linear-gradient(135deg, var(--forest), var(--slate)); }
+.hue-1 { background: linear-gradient(135deg, var(--slate), var(--night)); }
+.hue-2 { background: linear-gradient(135deg, var(--night), var(--forest)); }
+.hue-3 { background: linear-gradient(135deg, var(--forest), var(--surface)); }
+
+.card-body {
+    position: relative;
+    display: grid;
+    gap: 0.5rem;
+    padding: 2.5rem 1rem 1rem;
+    background: linear-gradient(to top, var(--surface) 62%, transparent);
+}
+
+.card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.card-platform {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.status-badge {
+    padding: 0.1rem 0.6rem;
+    border: 1px solid var(--muted);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.status-in-progress { border-color: var(--progress); }
+.status-completed { border-color: var(--done); border-width: 2px; }
+
+.card-delete {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    background: var(--surface);
+    border: 1px solid var(--slate);
+    border-radius: 50%;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.card-delete:hover {
+    border-color: var(--accent);
+}
+
+/* ---------- Empty state ---------- */
+
+.empty-state {
+    grid-column: 1 / -1;
+    display: grid;
+    justify-items: start;
+    gap: 0.75rem;
+    padding: 2rem 1.5rem;
+    background: var(--surface);
+    border: 1px dashed var(--slate);
+    border-radius: var(--radius-lg);
+}
+
+.empty-state h2,
+.empty-state p {
+    margin: 0;
+}
+
+.empty-state p {
+    color: var(--muted);
+}
+
+/* ---------- Toasts ---------- */
+
+.toast-region {
+    position: fixed;
+    inset: auto 1rem 1rem;
+    z-index: 100;
+    display: grid;
+    justify-items: center;
+    gap: 0.5rem;
+    pointer-events: none;
+}
+
+.toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    max-width: 32rem;
+    padding: 0.4rem 0.4rem 0.4rem 1rem;
+    background: var(--raised);
+    border: 1px solid var(--slate);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 8px 28px color-mix(in srgb, var(--night) 80%, transparent);
+}
+
+.toast-error {
+    border-color: var(--danger);
+}
+
+.toast-msg {
+    flex: 1;
+}
+
+.toast-action {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 1rem;
+    background: transparent;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+    color: var(--accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.toast-dismiss {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    background: transparent;
+    border: 0;
+    border-radius: 50%;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.toast-dismiss:hover {
+    color: var(--ink);
+}
+
+/* ---------- Dialog ---------- */
+
+.game-dialog {
+    width: min(30rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: 0; /* so a click on the dialog element itself means "backdrop" */
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--slate);
+    border-radius: var(--radius-lg);
+}
+
+.game-dialog::backdrop {
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+
+.game-dialog[open] {
+    animation: dialog-in 0.25s var(--ease-out);
+}
+
+@keyframes dialog-in {
+    from { opacity: 0; transform: translateY(16px) scale(0.98); }
+}
+
+#game-form {
+    padding: 1.5rem;
+}
+
+#game-form h2 {
+    margin: 0 0 1rem;
+    font-family: var(--font-display);
+}
+
+.field {
+    display: grid;
+    gap: 0.35rem;
+    margin-bottom: 1rem;
+}
+
+.field label {
+    font-weight: 600;
+}
+
+.field .req,
+.field .opt {
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.field [aria-invalid="true"] {
+    border-color: var(--danger);
+    border-width: 2px; /* thicker too, so it is not colour alone */
+}
+
+.field-error {
+    margin: 0;
+    color: var(--danger);
+    font-size: 0.9rem;
+}
+
+.field-error::before {
+    content: "⚠ " / "";
+}
+
+.dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+}
+
+/* ==========================================================================
+   520px and up: two-up cards, taller card shape
+   ========================================================================== */
+@media (min-width: 520px) {
+    #game-panels {
+        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    }
+
+    #game-panels article.game-card {
+        aspect-ratio: 3 / 4;
+    }
+
+    .toast-region {
+        inset: auto 1.5rem 1.5rem auto;
+        justify-items: end;
+    }
+}
+
+/* ==========================================================================
+   800px and up: persistent sidebar that collapses to an icon rail
+   ========================================================================== */
+@media (min-width: 800px) {
+    .sidebar {
+        height: 100vh;
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: flex-start;
+        gap: 1.5rem;
+        padding: 1.5rem 1rem;
+        border-right: 1px solid var(--line);
+        border-bottom: 0;
+        overflow: hidden;
+        white-space: nowrap;
+    }
+
+    .navbar {
+        position: static;
+        flex: 1;
+        width: auto;
+        padding: 0;
+        background: none;
+        border: 0;
+        box-shadow: none;
+        transform: none;
+        visibility: visible;
+        transition: none;
+    }
+
+    .nav-links li,
+    .navbar[data-state] .nav-links li {
+        opacity: 1;
+        transform: none;
+        transition: none;
+    }
+
+    .nav-links a {
+        min-height: 44px;
+        border-left: 3px solid transparent;
+    }
+
+    .scrim {
+        display: none;
+    }
+
+    .profile-btn {
+        align-self: flex-start;
+        margin-left: 0.5rem;
+        width: 48px;
+        height: 48px;
+    }
+
+    /* Collapsed rail: icons only. Labels stay in the DOM (clipped) for screen readers. */
+    body[data-rail="collapsed"] .sidebar {
+        padding-inline: 0.5rem;
+    }
+
+    body[data-rail="collapsed"] .logo-text,
+    body[data-rail="collapsed"] .nav-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    body[data-rail="collapsed"] .nav-links a {
+        justify-content: center;
+        padding-inline: 0;
+    }
+
+    body[data-rail="collapsed"] .profile-btn {
+        margin-left: 0;
+        align-self: center;
+    }
+
+    .toast-region {
+        inset: auto 2rem 2rem auto;
+    }
+}
+
+/* Reduced motion: see the html[data-motion] rules at the end of this file. */
+
+/* ---------- Dashboard logo (top right on wide screens) ---------- */
+
+.dashboard {
+    position: relative;
+}
+
+.dashboard-logo {
+    display: block;
+    width: 72px;
+    height: auto;
+    margin: 0 0 1rem auto; /* mobile: sits above the heading, pushed right */
+    object-fit: contain;
+}
+
+@media (min-width: 800px) {
+    .dashboard-logo {
+        position: absolute;
+        top: 0;
+        right: 0;
+        width: clamp(96px, 12vw, 140px);
+        margin: 0;
+    }
+
+    /* keep the heading and intro text from running under the logo */
+    .dashboard > h1,
+    .dashboard > p {
+        padding-right: calc(clamp(96px, 12vw, 140px) + 1.5rem);
+    }
+}
+
+/* ==========================================================================
+   OmniPlay — multi-page + RAWG additions
+   APPEND this whole block to the very bottom of main.css.
+   ALSO make the one deletion listed in NOTES.md ("Required edit to main.css"),
+   or the "Never reduce motion" setting can't switch CSS transitions back on.
+   Mobile first: base styles are for small screens, min-width queries add the rest.
+   Colours only come from the existing tokens.
+   ========================================================================== */
+
+/* ---------- Reduced motion, driven by <html data-motion> ----------
+   shared.js sets data-motion="reduce" when the system asks for less motion
+   OR the Settings page says "Always reduce", and "full" otherwise. These are
+   the same rules the old @media (prefers-reduced-motion) blocks had.        */
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] *::before,
+html[data-motion="reduce"] *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+}
+
+html[data-motion="reduce"] .navbar {
+    transform: none;
+    opacity: 0;
+    transition: opacity 0.15s linear, visibility 0s linear 0.15s !important;
+}
+
+html[data-motion="reduce"] .navbar[data-state="open"] {
+    opacity: 1;
+    transition: opacity 0.15s linear, visibility 0s !important;
+}
+
+html[data-motion="reduce"] .navbar.is-dragging {
+    transition: none !important;
+}
+
+html[data-motion="reduce"] .nav-links li,
+html[data-motion="reduce"] .navbar[data-state="open"] .nav-links li {
+    opacity: 1;
+    transform: none;
+}
+
+@media (min-width: 800px) {
+    html[data-motion="reduce"] .navbar {
+        opacity: 1;
+    }
+}
+
+html[data-motion="reduce"] .scrim,
+html[data-motion="reduce"] .scrim[data-state="open"] {
+    transition: opacity 0.15s linear, visibility 0s !important;
+}
+
+/* No-JavaScript safety net: if shared.js never runs, still respect the system. */
+@media (prefers-reduced-motion: reduce) {
+    html:not([data-motion]) *,
+    html:not([data-motion]) *::before,
+    html:not([data-motion]) *::after {
+        transition: none !important;
+        animation: none !important;
+    }
+}
+
+/* ---------- The hidden attribute always wins ----------
+   Classes like .empty-state set display: grid, which would otherwise beat
+   the browser's built-in [hidden] { display: none } and show hidden things. */
+[hidden] {
+    display: none !important;
+}
+
+/* ---------- Pages without the dashboard logo ---------- */
+.dashboard--plain > h1,
+.dashboard--plain > p {
+    padding-right: 0; /* same specificity as the logo rule, but later, so it wins */
+}
+
+/* ---------- Shared bits ---------- */
+a.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+}
+
+.btn-danger {
+    background: transparent;
+    border: 2px solid var(--danger);
+    color: var(--danger);
+}
+
+.btn-danger:hover {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.btn-secondary:hover {
+    border-color: var(--accent);
+}
+
+/* aria-disabled buttons stay focusable but look inactive */
+.btn[aria-disabled="true"] {
+    opacity: 0.7;
+    cursor: progress;
+}
+
+.result-count {
+    margin: -0.5rem 0 1rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.result-count:empty {
+    display: none;
+}
+
+/* ---------- Footer: copyright + RAWG attribution ---------- */
+footer {
+    display: grid;
+    gap: 0.35rem;
+    justify-items: center;
+}
+
+/* Every footer link gets a 44px-tall target. */
+footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 0.5rem;
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+footer a:hover {
+    color: var(--accent);
+}
+
+/* ---------- About page ---------- */
+.about-list {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding-left: 1.25rem;
+    color: var(--muted);
+    max-width: 65ch;
+}
+
+/* ---------- Card action buttons (favorite / edit / delete) ---------- */
+.card-actions {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    z-index: 2;
+    display: flex;
+    gap: 0.4rem;
+}
+
+.card-actions .card-delete {
+    position: static; /* was absolutely placed on its own; now it sits in the row */
+}
+
+.card-icon-btn {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    background: var(--surface);
+    border: 1px solid var(--slate);
+    border-radius: 50%;
+    color: var(--ink);
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s, transform 0.2s var(--ease-spring);
+}
+
+.card-icon-btn:hover {
+    border-color: var(--accent);
+}
+
+.card-icon-btn:active {
+    transform: scale(0.92);
+}
+
+/* Pressed star: filled AND mint AND thicker border, so it's not colour alone. */
+.card-fav[aria-pressed="true"] {
+    border: 2px solid var(--accent);
+    color: var(--accent);
+}
+
+.card-fav[aria-pressed="true"] .btn-icon {
+    fill: currentColor;
+}
+
+.card-icon-btn:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
+/* ---------- Library toolbar ---------- */
+.toolbar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+}
+
+.control {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.control label,
+.control-label {
+    color: var(--muted);
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.control .platform-select {
+    width: 100%;
+}
+
+.view-toggle {
+    display: inline-flex;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    background: var(--surface);
+    border: 1px solid var(--slate);
+    border-radius: var(--radius-lg);
+}
+
+.view-toggle button {
+    flex: 1;
+    min-height: 44px;
+    padding: 0 1rem;
+    background: transparent;
+    border: 0;
+    border-radius: calc(var(--radius-lg) - 4px);
+    color: var(--muted);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.view-toggle button:hover {
+    color: var(--ink);
+}
+
+.view-toggle button[aria-pressed="true"] {
+    background: var(--raised);
+    color: var(--ink);
+    box-shadow: inset 0 -3px 0 var(--accent); /* a shape cue as well as colour */
+}
+
+@media (min-width: 640px) {
+    .toolbar {
+        grid-template-columns: repeat(4, minmax(0, auto));
+        justify-content: start;
+        align-items: end;
+    }
+
+    .control .platform-select {
+        min-width: 11rem;
+    }
+}
+
+/* ---------- List view (Library) ---------- */
+#game-panels[data-view="list"] {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+}
+
+#game-panels[data-view="list"] article.game-card {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    grid-template-areas:
+        "cover body"
+        "actions actions";
+    align-items: center;
+    gap: 0.5rem 0.9rem;
+    aspect-ratio: auto;
+    padding: 0.75rem;
+    background: var(--surface);
+}
+
+#game-panels[data-view="list"] .card-cover {
+    grid-area: cover;
+    position: relative;
+    inset: auto;
+    width: 56px;
+    aspect-ratio: 3 / 4;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+}
+
+#game-panels[data-view="list"] .card-fallback {
+    font-size: 1.1rem;
+}
+
+#game-panels[data-view="list"] .card-body {
+    grid-area: body;
+    padding: 0;
+    background: none;
+}
+
+#game-panels[data-view="list"] .card-title {
+    font-size: 1.05rem;
+}
+
+#game-panels[data-view="list"] .card-actions {
+    grid-area: actions;
+    position: static;
+    justify-content: flex-end;
+}
+
+@media (min-width: 640px) {
+    #game-panels[data-view="list"] article.game-card {
+        grid-template-columns: 64px minmax(0, 1fr) auto;
+        grid-template-areas: "cover body actions";
+    }
+
+    #game-panels[data-view="list"] .card-cover {
+        width: 64px;
+    }
+
+    #game-panels[data-view="list"] .card-body {
+        grid-template-columns: minmax(0, 1fr) minmax(0, auto) 11rem;
+        align-items: center;
+        gap: 1rem;
+    }
+
+    #game-panels[data-view="list"] .card-meta {
+        justify-content: flex-start;
+    }
+}
+
+/* ---------- Add / Edit dialog: Find cover ---------- */
+.game-dialog {
+    overflow: auto;
+}
+
+.cover-tools {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+}
+
+.cover-tools .btn {
+    justify-self: start;
+}
+
+.cover-hint,
+.cover-status,
+.field-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.cover-hint a {
+    color: var(--ink);
+    text-underline-offset: 3px;
+}
+
+.cover-status {
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid var(--slate);
+    background: var(--raised);
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+}
+
+.cover-results {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0.5rem 0 0;
+    padding: 0.75rem;
+    border: 1px solid var(--slate);
+    border-radius: var(--radius-sm);
+}
+
+.cover-results legend {
+    padding: 0 0.35rem;
+    font-weight: 600;
+}
+
+.cover-result-list {
+    display: grid;
+    gap: 0.4rem;
+}
+
+.cover-option {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto 48px minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 44px;
+    padding: 0.4rem 0.6rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+.cover-option-none {
+    grid-template-columns: auto minmax(0, 1fr);
+}
+
+.cover-option:hover {
+    border-color: var(--slate);
+}
+
+/* Selected row: thicker mint border, not colour alone (the radio dot shows too). */
+.cover-option:has(input:checked) {
+    border: 2px solid var(--accent);
+    background: var(--raised);
+}
+
+.cover-radio {
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    accent-color: var(--mint);
+}
+
+.cover-thumb {
+    display: block;
+    width: 48px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 4px;
+    background: linear-gradient(135deg, var(--forest), var(--slate));
+}
+
+.cover-name {
+    display: grid;
+    min-width: 0;
+}
+
+.cover-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.cover-year {
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+/* ---------- Confirm dialog ---------- */
+.confirm-body {
+    padding: 1.5rem;
+}
+
+.confirm-body h2 {
+    margin: 0 0 0.5rem;
+    font-family: var(--font-display);
+}
+
+.confirm-body p {
+    margin: 0;
+    color: var(--muted);
+}
+
+/* ---------- Panels (Progress + Settings) ---------- */
+.panel {
+    display: grid;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+    padding: 1.25rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+}
+
+.panel h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.3rem;
+}
+
+.panel h3 {
+    margin: 0;
+    font-size: 1.05rem;
+}
+
+.panel-note {
+    margin: 0;
+    color: var(--muted);
+    max-width: 65ch;
+}
+
+.panel-note a {
+    color: var(--ink);
+    text-underline-offset: 3px;
+}
+
+.panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+@media (min-width: 640px) {
+    .panel {
+        padding: 1.5rem 1.75rem;
+    }
+}
+
+/* ---------- Progress page ---------- */
+#stats.stats-wide {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+#stats.stats-wide article {
+    padding: 1rem 1.1rem;
+}
+
+#stats.stats-wide p {
+    font-size: 2.25rem;
+}
+
+#completion-rate { border-left-color: var(--accent); }
+#backlog-count   { border-left-color: var(--muted); }
+
+@media (min-width: 640px) {
+    #stats.stats-wide {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1100px) {
+    #stats.stats-wide {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+}
+
+.completion-bar {
+    width: 100%;
+    height: 18px;
+    appearance: none;
+    -webkit-appearance: none;
+    background: var(--raised);
+    border: 1px solid var(--slate);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.completion-bar::-webkit-progress-bar {
+    background: var(--raised);
+    border-radius: 999px;
+}
+
+.completion-bar::-webkit-progress-value {
+    background: var(--done);
+    border-radius: 999px;
+    transition: width 0.6s var(--ease-out);
+}
+
+.completion-bar::-moz-progress-bar {
+    background: var(--done);
+    border-radius: 999px;
+}
+
+.bar-chart {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bar-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+        "label value"
+        "track track";
+    align-items: center;
+    gap: 0.3rem 0.75rem;
+}
+
+.bar-label {
+    grid-area: label;
+    font-weight: 600;
+}
+
+.bar-value {
+    grid-area: value;
+    color: var(--muted);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.bar-track {
+    grid-area: track;
+    display: block;
+    height: 14px;
+    background: var(--raised);
+    border: 1px solid var(--slate);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.bar-fill {
+    display: block;
+    height: 100%;
+    background: var(--slate);
+    border-radius: 999px;
+    transform-origin: left center;
+}
+
+@media (min-width: 640px) {
+    .bar-row {
+        grid-template-columns: 8rem minmax(0, 1fr) 9.5rem;
+        grid-template-areas: "label track value";
+    }
+
+    .bar-value {
+        text-align: right;
+    }
+}
+
+/* The table is always readable by screen readers; "Show as table" makes it visible too. */
+.table-wrap:not(.is-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+.table-wrap.is-visible {
+    overflow-x: auto;
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+.data-table caption {
+    padding-bottom: 0.5rem;
+    color: var(--muted);
+    text-align: left;
+}
+
+.data-table th,
+.data-table td {
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+}
+
+.data-table thead th {
+    color: var(--muted);
+    font-size: 0.9rem;
+    border-bottom-color: var(--slate);
+}
+
+.data-table td {
+    text-align: right;
+}
+
+.data-table thead th:not(:first-child) {
+    text-align: right;
+}
+
+.playing-list {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.playing-list:focus {
+    outline: none; /* focus is parked here only when the last item leaves */
+}
+
+.playing-item {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: center;
+    gap: 0.5rem 0.9rem;
+    padding: 0.6rem;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+}
+
+.playing-item .btn {
+    grid-column: 1 / -1;
+}
+
+.playing-thumb {
+    position: relative;
+    width: 44px;
+    aspect-ratio: 3 / 4;
+    border-radius: 4px;
+    overflow: hidden;
+    background: linear-gradient(135deg, var(--forest), var(--slate));
+}
+
+.playing-thumb img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.playing-text {
+    display: grid;
+    min-width: 0;
+}
+
+.playing-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.playing-platform {
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.playing-empty {
+    display: grid;
+    justify-items: start;
+    gap: 0.75rem;
+}
+
+.playing-empty p {
+    margin: 0;
+    color: var(--muted);
+}
+
+@media (min-width: 520px) {
+    .playing-item {
+        grid-template-columns: 44px minmax(0, 1fr) auto;
+    }
+
+    .playing-item .btn {
+        grid-column: auto;
+    }
+}
+
+/* ---------- Settings page ---------- */
+.settings-section .field {
+    margin-bottom: 0.5rem;
+}
+
+.key-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+}
+
+.settings-section input[type="password"],
+.settings-section input[type="text"] {
+    min-height: 44px;
+    padding: 0 0.75rem;
+    background: var(--night);
+    color: var(--ink);
+    border: 1px solid var(--slate);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    letter-spacing: 0.02em;
+}
+
+@media (min-width: 520px) {
+    .key-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+}
+
+.settings-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.privacy-note {
+    margin: 0;
+    padding: 0.75rem 1rem;
+    background: var(--raised);
+    border-left: 3px solid var(--slate);
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+    font-size: 0.95rem;
+}
+
+.choice-group {
+    display: grid;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.choice-group legend {
+    margin-bottom: 0.4rem;
+    padding: 0;
+    font-weight: 600;
+}
+
+.choice {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 44px;
+    padding: 0 0.75rem;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+.choice:hover {
+    border-color: var(--slate);
+}
+
+.choice:has(input:checked) {
+    border: 2px solid var(--accent);
+}
+
+.choice input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--mint);
+}
+
+.data-tool {
+    display: grid;
+    gap: 0.75rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+}
+
+.data-tool:first-of-type {
+    padding-top: 0;
+    border-top: 0;
+}
+
+.data-tool .btn {
+    justify-self: start;
+}
+
+.data-tool .field {
+    margin: 0;
+}
+
+.file-input {
+    min-height: 44px;
+    max-width: 100%;
+    color: var(--muted);
+    font: inherit;
+}
+
+.file-input::file-selector-button {
+    min-height: 44px;
+    margin-right: 0.75rem;
+    padding: 0 1.25rem;
+    background: transparent;
+    border: 2px solid var(--slate);
+    border-radius: var(--radius-lg);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.file-input:hover::file-selector-button {
+    border-color: var(--accent);
+}
+
+.file-input[aria-invalid="true"]::file-selector-button {
+    border-color: var(--danger);
+}
+
+@media (min-width: 640px) {
+    .data-tool {
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 1.5rem;
+    }
+
+    .data-tool .btn {
+        justify-self: end;
+    }
+}
+
+/* ---------- Narrow-screen overflow fixes ----------
+   A grid column of "1fr" can't shrink below its widest content, so one long
+   control could push the whole page sideways on a 320–375px phone.         */
+body {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 800px) {
+    body {
+        grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    }
+}
+
+#filter-buttons {
+    flex-wrap: wrap;
+    max-width: 100%;
+}
+
+.file-input {
+    width: 100%;
+}

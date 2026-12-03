@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Settings · OmniPlay</title>
+    <link href="main.css" rel="stylesheet">
+    <!-- shared.js first, then this page's script. Both deferred, so they run in order after the HTML is parsed. -->
+    <script src="shared.js" defer></script>
+    <script src="settings.js" defer></script>
+</head>
+
+<body data-page="settings">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <aside class="sidebar">
+        <button type="button" class="logo" aria-expanded="false" aria-controls="site-nav"
+            aria-label="OmniPlay, toggle navigation menu">
+            <span class="logo-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round" focusable="false">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <path d="M10 8.5v7l6-3.5z" fill="currentColor"></path>
+                </svg>
+            </span>
+            <span class="logo-text">OmniPlay</span>
+        </button>
+
+        <nav class="navbar" id="site-nav" aria-label="Main">
+            <ul class="nav-links">
+                <li><a href="index.html">Dashboard</a></li>
+                <li><a href="library.html">Main Library</a></li>
+                <li><a href="favorites.html">Favorites</a></li>
+                <li><a href="progress.html">Progress</a></li>
+                <li><a href="settings.html" aria-current="page">Settings</a></li>
+            </ul>
+        </nav>
+
+        <!-- No profile page exists yet, so Profile opens Settings (it was href="#"). -->
+        <a href="settings.html" class="profile-btn">Profile</a>
+    </aside>
+
+    <div class="scrim" aria-hidden="true"></div>
+
+    <main id="main-content" tabindex="-1">
+        <div class="dashboard dashboard--plain">
+            <h1 data-enter>Settings</h1>
+            <p data-enter>Choose how OmniPlay finds cover art, moves and stores your library. Everything here is saved in this browser only.</p>
+
+            <section class="panel settings-section" aria-labelledby="rawg-heading" data-enter>
+                <h2 id="rawg-heading">Cover art from RAWG</h2>
+                <p class="panel-note">OmniPlay can fill in cover art from RAWG, a free video game database. You need your own free API key:
+                    <a href="https://rawg.io/apidocs">get a free RAWG API key</a>.</p>
+
+                <form id="rawg-form" novalidate>
+                    <div class="field">
+                        <label for="rawg-key">RAWG API key</label>
+                        <div class="key-row">
+                            <input type="password" id="rawg-key" name="rawgKey" autocomplete="off" spellcheck="false"
+                                autocapitalize="off" aria-describedby="rawg-key-status rawg-key-error">
+                            <button type="button" class="btn btn-secondary" id="rawg-key-toggle" aria-controls="rawg-key"
+                                aria-pressed="false">Show key</button>
+                        </div>
+                        <p class="field-hint" id="rawg-key-status">No key saved.</p>
+                        <p class="field-error" id="rawg-key-error" hidden></p>
+                    </div>
+                    <div class="settings-actions">
+                        <button type="submit" class="btn btn-primary">Save key</button>
+                        <button type="button" class="btn btn-secondary" id="rawg-key-clear" hidden>Clear key</button>
+                        <button type="button" class="btn btn-secondary" id="rawg-fetch-missing" hidden>Find missing covers</button>
+                    </div>
+                </form>
+                <p class="privacy-note"><strong>Privacy:</strong> your key is stored only in this browser. When OmniPlay looks up
+                    cover art, the game's title (with your key) is sent to RAWG. Nothing else about your library leaves this device.</p>
+            </section>
+
+            <section class="panel settings-section" aria-labelledby="sidebar-heading" data-enter>
+                <h2 id="sidebar-heading">Sidebar</h2>
+                <fieldset class="choice-group">
+                    <legend>Sidebar on wide screens</legend>
+                    <label class="choice"><input type="radio" name="rail" value="expanded"> Expanded (icons and labels)</label>
+                    <label class="choice"><input type="radio" name="rail" value="collapsed"> Collapsed (icons only)</label>
+                </fieldset>
+                <p class="panel-note">Applies on screens 800px and wider. The OmniPlay logo button switches it too, and your last choice is remembered.</p>
+            </section>
+
+            <section class="panel settings-section" aria-labelledby="motion-heading" data-enter>
+                <h2 id="motion-heading">Motion</h2>
+                <fieldset class="choice-group" aria-describedby="motion-system-note">
+                    <legend>Animations</legend>
+                    <label class="choice"><input type="radio" name="motion" value="system"> System default</label>
+                    <label class="choice"><input type="radio" name="motion" value="reduce"> Always reduce motion</label>
+                    <label class="choice"><input type="radio" name="motion" value="full"> Never reduce motion</label>
+                </fieldset>
+                <p class="panel-note" id="motion-system-note"></p>
+            </section>
+
+            <section class="panel settings-section" aria-labelledby="data-heading" data-enter>
+                <h2 id="data-heading">Your data</h2>
+
+                <div class="data-tool">
+                    <div>
+                        <h3>Export library</h3>
+                        <p class="panel-note">Download all your games as a .json file, as a backup or to move to another browser.</p>
+                    </div>
+                    <button type="button" class="btn btn-secondary" id="export-btn">Export library</button>
+                </div>
+
+                <div class="data-tool">
+                    <div class="field">
+                        <h3><label for="import-file">Import from a file</label></h3>
+                        <p class="panel-note" id="import-help">Choose a .json file exported from OmniPlay. You'll be asked to confirm before anything changes.</p>
+                        <input type="file" id="import-file" class="file-input" accept=".json,application/json"
+                            aria-describedby="import-help import-error">
+                        <p class="field-error" id="import-error" hidden></p>
+                    </div>
+                </div>
+
+                <div class="data-tool">
+                    <div>
+                        <h3>Clear saved covers</h3>
+                        <p class="panel-note">Removes cover art fetched from RAWG and empties the lookup cache. Your games, and cover links you pasted yourself, are kept.</p>
+                    </div>
+                    <button type="button" class="btn btn-secondary" id="clear-covers-btn">Clear saved covers</button>
+                </div>
+
+                <div class="data-tool">
+                    <div>
+                        <h3>Reset library</h3>
+                        <p class="panel-note">Replace your library with the 6 sample games. You can undo this right after.</p>
+                    </div>
+                    <button type="button" class="btn btn-danger" id="reset-btn">Reset library</button>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <footer>
+        <p>Dylan Davis; 2026 OmniPlay. All rights reserved.</p>
+        <p><a href="about.html">About OmniPlay</a></p>
+        <!-- RAWG requires a visible link back wherever its data is shown. -->
+        <p class="attribution"><a href="https://rawg.io/">Cover art from RAWG</a></p>
+    </footer>
+
+    <div id="live-region" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div id="toast-region" class="toast-region"></div>
+
+</body>
+
+</html>

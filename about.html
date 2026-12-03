@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>About · OmniPlay</title>
+    <link href="main.css" rel="stylesheet">
+    <!-- shared.js first, then this page's script. Both deferred, so they run in order after the HTML is parsed. -->
+    <script src="shared.js" defer></script>
+    <script src="about.js" defer></script>
+</head>
+
+<body data-page="about">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <aside class="sidebar">
+        <button type="button" class="logo" aria-expanded="false" aria-controls="site-nav"
+            aria-label="OmniPlay, toggle navigation menu">
+            <span class="logo-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round" focusable="false">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <path d="M10 8.5v7l6-3.5z" fill="currentColor"></path>
+                </svg>
+            </span>
+            <span class="logo-text">OmniPlay</span>
+        </button>
+
+        <nav class="navbar" id="site-nav" aria-label="Main">
+            <ul class="nav-links">
+                <li><a href="index.html">Dashboard</a></li>
+                <li><a href="library.html">Main Library</a></li>
+                <li><a href="favorites.html">Favorites</a></li>
+                <li><a href="progress.html">Progress</a></li>
+                <li><a href="settings.html">Settings</a></li>
+            </ul>
+        </nav>
+
+        <!-- No profile page exists yet, so Profile opens Settings (it was href="#"). -->
+        <a href="settings.html" class="profile-btn">Profile</a>
+    </aside>
+
+    <div class="scrim" aria-hidden="true"></div>
+
+    <main id="main-content" tabindex="-1">
+        <div class="dashboard dashboard--plain">
+            <h1 data-enter>About OmniPlay</h1>
+            <p data-enter>OmniPlay keeps track of the games you own across every platform, so you can see at a glance what you're playing, what you've finished and what's waiting in your backlog.</p>
+
+            <section class="panel" aria-labelledby="start-heading" data-enter>
+                <h2 id="start-heading">Your library</h2>
+                <!-- about.js fills this in from your saved games. -->
+                <div id="about-status">
+                    <p class="panel-note"><a href="index.html">Go to the Dashboard</a> to add and track your games.</p>
+                </div>
+            </section>
+
+            <section class="panel" aria-labelledby="features-heading" data-enter>
+                <h2 id="features-heading">What you can do</h2>
+                <ul class="about-list">
+                    <li>Add games for PC, PlayStation, Xbox, Switch, Mobile or any other platform.</li>
+                    <li>Mark each game as Backlog, In Progress or Completed, and star your favorites.</li>
+                    <li>Search and filter your library, and see your progress on the Progress page.</li>
+                    <li>Fill in cover art automatically from RAWG with your own free API key.</li>
+                    <li>Export your library to a file, and import it again in another browser.</li>
+                </ul>
+            </section>
+
+            <section class="panel" aria-labelledby="privacy-heading" data-enter>
+                <h2 id="privacy-heading">Your data</h2>
+                <p class="panel-note">Everything is saved in this browser only. There's no account and no server. When OmniPlay looks
+                    up cover art, only the game's title and your API key are sent to RAWG. You can manage all of this in
+                    <a href="settings.html">Settings</a>.</p>
+            </section>
+
+            <section class="panel" aria-labelledby="access-heading" data-enter>
+                <h2 id="access-heading">Accessibility</h2>
+                <p class="panel-note">OmniPlay aims to meet WCAG 2.2 AA. Every feature works from the keyboard, statuses are
+                    shown with words and icons as well as color, and you can turn animations down in
+                    <a href="settings.html">Settings</a>.</p>
+            </section>
+
+            <section class="panel" aria-labelledby="credits-heading" data-enter>
+                <h2 id="credits-heading">Credits</h2>
+                <p class="panel-note">Built by Dylan Davis for WDD 131 with plain HTML, CSS and JavaScript. Game cover art and
+                    details come from <a href="https://rawg.io/">RAWG</a>.</p>
+            </section>
+        </div>
+    </main>
+
+    <footer>
+        <p>Dylan Davis; 2026 OmniPlay. All rights reserved.</p>
+        <p><a href="about.html" aria-current="page">About OmniPlay</a></p>
+        <!-- RAWG requires a visible link back wherever its data is shown. -->
+        <p class="attribution"><a href="https://rawg.io/">Cover art from RAWG</a></p>
+    </footer>
+
+    <div id="live-region" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div id="toast-region" class="toast-region"></div>
+
+</body>
+
+</html>
