@@ -18,7 +18,8 @@
     'title-asc': { label: 'Title A to Z', compare: byTitle },
     'title-desc': { label: 'Title Z to A', compare: (a, b) => byTitle(b, a) },
     'recent': { label: 'Recently added', compare: (a, b) => b.addedAt - a.addedAt },
-    'platform': { label: 'Platform', compare: (a, b) => (PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform)) || byTitle(a, b) },
+    // Sorted by each game's FIRST platform (platforms are stored in PLATFORMS order).
+    'platform': { label: 'Platform', compare: (a, b) => (PLATFORMS.indexOf(a.platforms[0]) - PLATFORMS.indexOf(b.platforms[0])) || byTitle(a, b) },
     'status': { label: 'Status', compare: (a, b) => (STATUS_KEYS.indexOf(a.status) - STATUS_KEYS.indexOf(b.status)) || byTitle(a, b) },
   };
 
@@ -58,8 +59,8 @@
     return state.games
       .filter((g) =>
         (state.status === 'all' || g.status === state.status) &&
-        (state.platform === 'all' || g.platform === state.platform) &&
-        (!q || g.title.toLowerCase().includes(q) || g.platform.toLowerCase().includes(q)))
+        OP.onPlatform(g, state.platform) && // ANY of the game's platforms can match
+        (!q || g.title.toLowerCase().includes(q) || OP.platformMatches(g, q)))
       .slice() // never sort the shared array in place
       .sort(SORTS[state.sort].compare);
   }

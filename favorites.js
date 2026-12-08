@@ -1,7 +1,9 @@
 /* ==========================================================================
    OmniPlay — favorites.js  (favorites.html)
    Only games with favorite: true. Same cards, same status select, and a star
-   that un-favorites (the card animates out, with Undo). Needs shared.js.
+   that un-favorites (the card animates out, with Undo). Clicking a card opens
+   the shared game details dialog; its Edit button uses the Edit dialog that
+   setupDialog() wires up below. Needs shared.js.
    ========================================================================== */
 (() => {
   'use strict';
@@ -70,9 +72,20 @@
     });
   }
 
+  /** The Edit dialog, opened from the details dialog's Edit button. */
+  function setupDialog() {
+    OP.gameDialog.setup({
+      onSaved: (game) => {
+        render();
+        OP.announce(game.favorite ? `${game.title} updated` : `${game.title} updated. It is no longer a favorite`);
+      },
+    });
+  }
+
   function init() {
     connect();
     if (!els.panels) return;
+    OP.safe('dialog', setupDialog);
     OP.bindCardGrid(els.panels, {
       status: (id, value) => { if (OP.actions.setStatus(id, value)) render(); },
       favorite: (id, card) => unfavorite(id, card),

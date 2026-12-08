@@ -49,10 +49,12 @@
     };
   }
 
+  // A cross-platform game is counted once under EACH of its platforms, so the
+  // rows can add up to more than the library total (the page says so too).
   function byPlatform() {
     return PLATFORMS
       .map((platform) => {
-        const games = state.games.filter((g) => g.platform === platform);
+        const games = state.games.filter((g) => g.platforms.includes(platform));
         return { platform, total: games.length, done: games.filter((g) => g.status === 'completed').length };
       })
       .filter((row) => row.total > 0)
@@ -129,7 +131,7 @@
         thumb,
         h('span', { class: 'playing-text' },
           h('span', { class: 'playing-title', text: game.title }),
-          h('span', { class: 'playing-platform', text: game.platform })),
+          h('span', { class: 'playing-platform', text: OP.platformText(game) })),
         // Visible text comes first in the accessible name ("Mark completed: Elden Ring"),
         // so voice-control users can say what they see.
         h('button', { type: 'button', class: 'btn btn-primary', dataset: { action: 'complete' } },
@@ -165,10 +167,12 @@
     const game = data.find(id);
     if (!game || item.dataset.removing) return;
     const index = [...els.playing.querySelectorAll('.playing-item')].indexOf(item);
+    const rect = item.getBoundingClientRect(); // measured before it fades away
     await OP.actions.animateOut(item);
     // data.update (not actions.setStatus) so only the toast below speaks, not two messages.
     if (!data.update(id, { status: 'completed' })) { render(); return; }
     render();
+    OP.celebrate(rect);
 
     const items = [...els.playing.querySelectorAll('.playing-item')];
     const next = items[Math.min(index, items.length - 1)];

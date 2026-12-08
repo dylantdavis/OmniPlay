@@ -5,7 +5,30 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Settings · OmniPlay</title>
+    <link rel="icon" href="favicon.ico" sizes="48x48">
+    <link rel="icon" href="styles/images/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="apple-touch-icon" href="styles/images/apple-touch-icon.png">
     <link href="main.css" rel="stylesheet">
+    <!-- Sets light/dark mode and reduced motion before the page paints, so there is no flash
+         of the wrong theme and the page-to-page transition already knows to use fades only.
+         shared.js owns both settings after this (see "MOTION" and "COLOUR THEME" there). -->
+    <script>
+        (function () {
+            var root = document.documentElement;
+            var theme = null, motion = null;
+            try {
+                theme = localStorage.getItem('omniplay.theme.v1');
+                motion = localStorage.getItem('omniplay.motion.v1');
+            } catch (e) { /* storage blocked: fall back to the device settings */ }
+            if (theme !== 'light' && theme !== 'dark') {
+                theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+            }
+            var reduce = motion === 'reduce' ||
+                (motion !== 'full' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            root.dataset.theme = theme;
+            root.dataset.motion = reduce ? 'reduce' : 'full';
+        })();
+    </script>
     <!-- shared.js first, then this page's script. Both deferred, so they run in order after the HTML is parsed. -->
     <script src="shared.js" defer></script>
     <script src="settings.js" defer></script>
@@ -85,6 +108,17 @@
                 <p class="panel-note">Applies on screens 800px and wider. The OmniPlay logo button switches it too, and your last choice is remembered.</p>
             </section>
 
+            <section class="panel settings-section" aria-labelledby="theme-heading" data-enter>
+                <h2 id="theme-heading">Appearance</h2>
+                <fieldset class="choice-group" aria-describedby="theme-system-note">
+                    <legend>Colour theme</legend>
+                    <label class="choice"><input type="radio" name="theme" value="system"> System default</label>
+                    <label class="choice"><input type="radio" name="theme" value="light"> Light mode</label>
+                    <label class="choice"><input type="radio" name="theme" value="dark"> Dark mode</label>
+                </fieldset>
+                <p class="panel-note" id="theme-system-note"></p>
+            </section>
+
             <section class="panel settings-section" aria-labelledby="motion-heading" data-enter>
                 <h2 id="motion-heading">Motion</h2>
                 <fieldset class="choice-group" aria-describedby="motion-system-note">
@@ -139,8 +173,8 @@
     <footer>
         <p>Dylan Davis; 2026 OmniPlay. All rights reserved.</p>
         <p><a href="about.html">About OmniPlay</a></p>
-        <!-- RAWG requires a visible link back wherever its data is shown. -->
-        <p class="attribution"><a href="https://rawg.io/">Cover art from RAWG</a></p>
+        <!-- IGDB asks for a visible credit wherever its game data is shown. -->
+        <p class="attribution"><a href="https://www.igdb.com">Game data from IGDB.com</a></p>
     </footer>
 
     <div id="live-region" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>

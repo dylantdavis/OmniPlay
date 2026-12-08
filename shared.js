@@ -18,14 +18,15 @@
      1. Constants
      2. Small helpers (DOM builder, storage, misc)
      3. Event bus (how modules tell pages "something changed")
-     4. Motion (the ONE place that decides reduced motion)
+     4. Motion (the ONE place that decides reduced motion) + colour theme
      5. Connect + announcer
      6. Toasts
      7. Game data (load, migrate, save, cross-tab sync)
      8. RAWG client (cover art)              <-- ⚑ see ACTION NEEDED notes
+     8b. IGDB client (game details, through the OmniPlay Cloudflare Worker)
      9. Navigation (logo toggle, drawer, rail, focus trap, swipe)
-    10. Cards (build, FLIP render, counters, tilt, card actions)
-    11. Dialogs (Add/Edit game, confirm)
+    10. Cards (build, FLIP render, counters, tilt, card actions, celebration)
+    11. Dialogs (Add/Edit game, game details, confirm)
     12. Page helpers (entrance, ripple, global keys)
     13. Start + public API
    ========================================================================== */
@@ -41,15 +42,18 @@
     rail: 'omniplay.rail.v1',
     rawgKey: 'omniplay.rawgKey.v1',
     rawgCache: 'omniplay.rawgCache.v1',
+    igdbCache: 'omniplay.igdbCache.v1',
     seedCovers: 'omniplay.seedCovers.v1',
     motion: 'omniplay.motion.v1',
+    theme: 'omniplay.theme.v1',
     view: 'omniplay.view.v1',
   });
 
   const DESKTOP_QUERY = '(min-width: 800px)';
   const UNDO_MS = 6000;
 
-  const PLATFORMS = Object.freeze(['PC', 'PlayStation', 'Xbox', 'Switch', 'Mobile', 'Cross Platform', 'Other']);
+  // A game has one OR MORE of these (game.platforms is an array, kept in this order).
+  const PLATFORMS = Object.freeze(['PC', 'PlayStation', 'Xbox', 'Switch', 'Mobile', 'Other']);
   const STATUS_KEYS = Object.freeze(['backlog', 'in-progress', 'completed']);
   // Every status gets an icon AND a word, so colour is never the only signal.
   const STATUS_INFO = Object.freeze({
@@ -59,12 +63,12 @@
   });
 
   const SEED_GAMES = Object.freeze([
-    { title: 'Elden Ring', platform: 'PC', status: 'in-progress' },
-    { title: 'God of War Ragnarök', platform: 'PlayStation', status: 'completed' },
-    { title: 'Halo Infinite', platform: 'Xbox', status: 'backlog' },
-    { title: 'Zelda: Tears of the Kingdom', platform: 'Switch', status: 'in-progress' },
-    { title: 'Genshin Impact', platform: 'Mobile', status: 'backlog' },
-    { title: 'Hades', platform: 'PC', status: 'completed' },
+    { title: 'Elden Ring', platforms: ['PC', 'PlayStation', 'Xbox'], status: 'in-progress' },
+    { title: 'God of War Ragnarök', platforms: ['PlayStation'], status: 'completed' },
+    { title: 'Halo Infinite', platforms: ['Xbox', 'PC'], status: 'backlog' },
+    { title: 'Zelda: Tears of the Kingdom', platforms: ['Switch'], status: 'in-progress' },
+    { title: 'Genshin Impact', platforms: ['Mobile', 'PC', 'PlayStation'], status: 'backlog' },
+    { title: 'Hades', platforms: ['PC', 'Switch'], status: 'completed' },
   ]);
 
   // Small 24x24 stroke icons. Each value is one SVG path "d" string.
@@ -78,6 +82,8 @@
     'close': 'M6 6l12 12 M18 6L6 18',
     'star': 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
     'edit': 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4',
+    'moon': 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+    'sun': 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4',
   });
 
   /* ======================================================================
@@ -171,6 +177,29 @@
 
   const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+  /* ----- Platform helpers (a game can be on several platforms) ----- */
+
+  /** "PC · PlayStation · Xbox" — the short visual form used on cards. */
+  const platformText = (game) => game.platforms.join(' · ');
+
+  /**
+   * "PC, PlayStation or Xbox" — the spoken form, for announcements.
+   * Intl.ListFormat puts the commas and "or" in the right places; the
+   * fallback just joins with commas if a browser doesn't have it.
+   */
+  function platformWords(game, type = 'disjunction') {
+    try { return new Intl.ListFormat('en', { style: 'long', type }).format(game.platforms); }
+    catch (_) { return game.platforms.join(', '); }
+  }
+
+  const isCrossPlatform = (game) => game.platforms.length > 1;
+
+  /** Filters: a game matches when ANY of its platforms is the chosen one. */
+  const onPlatform = (game, platform) => platform === 'all' || game.platforms.includes(platform);
+
+  /** Search: does any platform name contain the (lower-case) query? */
+  const platformMatches = (game, q) => game.platforms.some((p) => p.toLowerCase().includes(q));
+
   /* ======================================================================
      3. EVENT BUS
      Modules emit, pages listen. Events used:
@@ -178,6 +207,7 @@
        'rawgKey'   { hasKey }                                 key saved / cleared (any tab)
        'rawgBatch' { running }                                a batch cover lookup started / ended
        'motion'    { pref, reduced }                          reduced-motion setting resolved
+       'theme'     { pref, theme }                            colour theme resolved ('light' | 'dark')
        'rail'      { collapsed }                              desktop sidebar changed
        'view'      {}                                         library grid/list changed in another tab
      ====================================================================== */
@@ -234,6 +264,55 @@
       systemPrefersReduced: () => query.matches,
       getPref,
       setPref,
+      apply,
+    };
+  })();
+
+  /* ----------------------------------------------------------------------
+     COLOUR THEME — works exactly like motion above.
+       'system' -> follow the device (prefers-color-scheme)
+       'light'  -> always light
+       'dark'   -> always dark
+     The answer is written to <html data-theme="light|dark">, and main.css
+     swaps the colour tokens for html[data-theme="light"].
+     A tiny inline script in each page's <head> sets data-theme BEFORE the
+     first paint (this deferred file runs too late for that), so a light-mode
+     user never sees a dark flash. This module takes over from there.
+     ---------------------------------------------------------------------- */
+  const theme = (() => {
+    const query = window.matchMedia('(prefers-color-scheme: light)');
+    const PREFS = ['system', 'light', 'dark'];
+    let current = 'dark';
+
+    function getPref() {
+      const value = storage.get(KEYS.theme);
+      return PREFS.includes(value) ? value : 'system';
+    }
+
+    function apply() {
+      const pref = getPref();
+      current = pref === 'system' ? (query.matches ? 'light' : 'dark') : pref;
+      document.documentElement.dataset.theme = current;
+      emit('theme', { pref, theme: current });
+    }
+
+    function setPref(value) {
+      if (!PREFS.includes(value)) return false;
+      const ok = storage.set(KEYS.theme, value);
+      apply();
+      return ok;
+    }
+
+    if (typeof query.addEventListener === 'function') query.addEventListener('change', apply);
+    apply();
+
+    return {
+      get: () => current,
+      systemPrefersLight: () => query.matches,
+      getPref,
+      setPref,
+      // The sidebar button flips to the opposite of what is showing right now.
+      toggle: () => setPref(current === 'light' ? 'dark' : 'light'),
       apply,
     };
   })();
@@ -447,18 +526,61 @@
 
      DATA MIGRATION (plain words):
      Older saves only had { id, title, platform, status, cover }. Newer code
-     also wants favorite, rawgId and addedAt. Instead of a risky one-time
+     also wants favorite, rawgId and addedAt, and replaced the single
+     platform with a platforms ARRAY. Instead of a risky one-time
      "upgrade script", EVERY load runs each game through sanitizeGame(), which
      fills in anything missing with a safe default:
-       favorite -> false, rawgId -> null,
-       addedAt  -> a made-up timestamp that keeps the saved order
-                   (old saves were newest-first, so index 0 gets the newest).
+       favorite  -> false, rawgId -> null,
+       addedAt   -> a made-up timestamp that keeps the saved order
+                    (old saves were newest-first, so index 0 gets the newest),
+       platforms -> built from the old platform: 'PC' becomes ['PC'],
+       igdbId -> null, releaseDate -> '', summary -> '',
+       developers / publishers / genres -> [] (IGDB details, filled in later).
+     The same function cleans imported files, so old exports still work.
      If the cleaned list differs from what was stored, we save it back once.
      Nothing the user typed is thrown away.
      ====================================================================== */
   const data = (() => {
     let games = [];
     let warnedSave = false;
+
+    /**
+     * Turn whatever was saved into a clean platforms array:
+     *   { platforms: ['Xbox', 'PC'] } -> ['PC', 'Xbox']  (sorted into PLATFORMS order)
+     *   { platform: 'Switch' }        -> ['Switch']      (old saves / old exports)
+     *   { platform: 'Cross Platform' } -> ['Other']      (that option no longer exists,
+     *                                                     and we can't know which platforms it meant)
+     *   unknown names                 -> 'Other', so a game is never left with none.
+     * Duplicates are removed. An empty or missing list becomes ['Other'].
+     */
+    function sanitizePlatforms(raw) {
+      let list = [];
+      if (Array.isArray(raw.platforms)) list = raw.platforms;
+      else if (raw.platform !== undefined && raw.platform !== null) list = [raw.platform];
+      const known = new Set(list.slice(0, 20).map((p) => (PLATFORMS.includes(p) ? p : 'Other')));
+      const clean = PLATFORMS.filter((p) => known.has(p));
+      return clean.length ? clean : ['Other'];
+    }
+
+    /** A short list of names: strings only, trimmed, no duplicates, at most 10 of 80 characters. */
+    function cleanNameList(list) {
+      if (!Array.isArray(list)) return [];
+      const out = [];
+      list.slice(0, 30).forEach((item) => {
+        if (typeof item !== 'string') return;
+        const name = item.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 80);
+        if (name && !out.includes(name) && out.length < 10) out.push(name);
+      });
+      return out;
+    }
+
+    /** "2022-02-25", "2022-02" or "2022", and nothing else. */
+    const cleanReleaseDate = (value) => (typeof value === 'string' && /^\d{4}(-\d{2}(-\d{2})?)?$/.test(value) ? value : '');
+
+    /** Keep paragraph breaks (\n) but drop other control characters. */
+    const cleanSummary = (value) => (typeof value === 'string'
+      ? value.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, '').trim().slice(0, 2000)
+      : '');
 
     function sanitizeGame(raw, index = 0, now = Date.now()) {
       if (!raw || typeof raw !== 'object') return null;
@@ -471,12 +593,18 @@
       return {
         id: typeof raw.id === 'string' && raw.id && raw.id.length <= 64 ? raw.id : uid(),
         title,
-        platform: PLATFORMS.includes(raw.platform) ? raw.platform : 'Other',
+        platforms: sanitizePlatforms(raw),
         status: STATUS_KEYS.includes(raw.status) ? raw.status : 'backlog',
         cover,
         rawgId,
         favorite: raw.favorite === true,
         addedAt: Number.isFinite(raw.addedAt) && raw.addedAt > 0 ? raw.addedAt : now - index,
+        igdbId: Number.isSafeInteger(raw.igdbId) && raw.igdbId > 0 ? raw.igdbId : null,
+        releaseDate: cleanReleaseDate(raw.releaseDate),
+        developers: cleanNameList(raw.developers),
+        publishers: cleanNameList(raw.publishers),
+        genres: cleanNameList(raw.genres),
+        summary: cleanSummary(raw.summary),
       };
     }
 
@@ -615,6 +743,7 @@
     const snapshot = () => games.map((g) => ({ ...g }));
 
     return {
+      cleanNameList, cleanReleaseDate, cleanSummary,
       load, all, find, add, update, remove, insert, replaceAll, updateMany,
       snapshot, sanitizeList, seedGames, syncFromStorage,
     };
@@ -938,6 +1067,181 @@
   })();
 
   /* ======================================================================
+     8b. IGDB CLIENT (game details)
+     IGDB needs a secret token, which must never be in a web page. So the
+     browser asks OUR Cloudflare Worker, and the Worker asks IGDB:
+
+       browser --?search=Hades--> Worker --(secret token)--> IGDB
+
+     The Worker answers { results: [{ id, name, cover, releaseDate, summary,
+     developers, publishers, genres, platforms }] }. Every field is checked
+     again here before it is used, because it comes from outside the app.
+
+     Same safety rules as the RAWG client:
+       - 8-second timeout (AbortController)
+       - one request per title at a time (a second click reuses the first)
+       - results cached by lower-case title in localStorage
+       - never throws: always resolves to { ok, results } or { ok: false, error }
+     The Worker only answers pages from the origins it allows (CORS). From any
+     other address the browser blocks the reply, which shows up as 'network'.
+     ====================================================================== */
+  const igdb = (() => {
+    const ENDPOINT = 'https://omniplay-igdb.dav20034.workers.dev/';
+    const TIMEOUT_MS = 8000;
+    const CACHE_LIMIT = 40;  // summaries are long, so only the newest 40 titles are kept
+    const MAX_RESULTS = 5;
+
+    // Short messages for the inline status line in the details dialog.
+    const ERROR_TEXT = {
+      offline: "You're offline, so details can't be loaded right now.",
+      rate: 'Too many lookups right now. Wait a moment, then try again.',
+      timeout: 'The game database took too long to answer.',
+      server: 'The game database is having trouble right now.',
+      network: "Couldn't reach the game database. Check your connection.",
+      none: 'No details were found for this title.',
+    };
+
+    const inflight = new Map();
+    const cacheKeyFor = (title) => title.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+
+    /** Keep only what we use from one result, and only if it is safe. */
+    function cleanResult(r) {
+      if (!r || typeof r !== 'object') return null;
+      const id = Number(r.id);
+      const name = typeof r.name === 'string' ? r.name.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 120) : '';
+      if (!Number.isSafeInteger(id) || id <= 0 || !name) return null;
+      const releaseDate = data.cleanReleaseDate(r.releaseDate);
+      return {
+        id,
+        name,
+        cover: isHttpsUrl(r.cover) ? r.cover : '',
+        releaseDate,
+        year: releaseDate.slice(0, 4),
+        summary: data.cleanSummary(r.summary),
+        developers: data.cleanNameList(r.developers),
+        publishers: data.cleanNameList(r.publishers),
+        genres: data.cleanNameList(r.genres),
+      };
+    }
+
+    /* ---------- Lookup cache: { "hades": { r: [results], t: savedAt } } ---------- */
+    function readCache() {
+      try {
+        const obj = JSON.parse(storage.get(KEYS.igdbCache) || '{}');
+        return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+      } catch (_) {
+        return {}; // bad JSON: start an empty cache
+      }
+    }
+
+    function writeCache(cache) {
+      let entries = Object.entries(cache);
+      if (entries.length > CACHE_LIMIT) {
+        entries = entries.sort((a, b) => ((b[1] && b[1].t) || 0) - ((a[1] && a[1].t) || 0)).slice(0, CACHE_LIMIT);
+      }
+      storage.set(KEYS.igdbCache, JSON.stringify(Object.fromEntries(entries))); // storage full? it just isn't cached
+    }
+
+    function getCached(title) {
+      const entry = readCache()[cacheKeyFor(title)];
+      if (!entry || !Array.isArray(entry.r) || !entry.r.length) return null;
+      return entry.r.map(cleanResult).filter(Boolean); // re-check: storage can be edited by hand
+    }
+
+    /* ---------- One HTTP request ---------- */
+    async function request(title) {
+      if (navigator.onLine === false) return { ok: false, error: 'offline' };
+      const url = new URL(ENDPOINT);
+      url.searchParams.set('search', title);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+      try {
+        // A plain GET with no custom headers, so the browser doesn't need a CORS "preflight".
+        const res = await fetch(url.toString(), { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+        if (res.status === 429) return { ok: false, error: 'rate' };
+        if (!res.ok) return { ok: false, error: 'server' };
+        let body;
+        try { body = await res.json(); } catch (_) { return { ok: false, error: 'server' }; }
+        const list = body && Array.isArray(body.results) ? body.results : [];
+        return { ok: true, results: list.map(cleanResult).filter(Boolean).slice(0, MAX_RESULTS) };
+      } catch (err) {
+        // Timeout, no connection or a CORS refusal. None of them are bugs, so nothing is logged.
+        if (err && err.name === 'AbortError') return { ok: false, error: 'timeout' };
+        return { ok: false, error: navigator.onLine === false ? 'offline' : 'network' };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    /**
+     * Cached, de-duplicated search. "No results" is NOT cached, so Retry
+     * really asks again. useCache: false skips the cache (used by Retry).
+     */
+    function search(title, { useCache = true } = {}) {
+      const clean = String(title || '').trim();
+      if (!clean) return Promise.resolve({ ok: false, error: 'none' });
+      const key = cacheKeyFor(clean);
+      if (useCache) {
+        const cached = getCached(clean);
+        if (cached) return Promise.resolve({ ok: true, results: cached, fromCache: true });
+      }
+      if (inflight.has(key)) return inflight.get(key);
+      const promise = request(clean)
+        .then((result) => {
+          if (result.ok && result.results.length) {
+            const cache = readCache();
+            cache[key] = { r: result.results, t: Date.now() };
+            writeCache(cache);
+          }
+          return { ...result, fromCache: false };
+        })
+        .finally(() => inflight.delete(key));
+      inflight.set(key, promise);
+      return promise;
+    }
+
+    /**
+     * Which result is "this" game? IGDB often lists spin-offs first
+     * ("Elden Ring" -> "Elden Ring Nightreign"), so an exact name match wins;
+     * otherwise the first result.
+     */
+    function bestMatch(title, results) {
+      const want = cacheKeyFor(title);
+      return results.find((r) => cacheKeyFor(r.name) === want) || results[0] || null;
+    }
+
+    /**
+     * Save one result's details onto a game. The cover is only filled in when
+     * the game has none, or when its current cover also came from IGDB (an
+     * earlier, wrong match), so a cover the user chose is never replaced.
+     */
+    function applyResult(gameId, result) {
+      const game = data.find(gameId);
+      if (!game || !result) return null;
+      const coverFromIgdb = /^https:\/\/images\.igdb\.com\//.test(game.cover);
+      const fields = {
+        igdbId: result.id,
+        releaseDate: result.releaseDate,
+        developers: result.developers,
+        publishers: result.publishers,
+        genres: result.genres,
+        summary: result.summary,
+      };
+      if (!game.cover || coverFromIgdb) {
+        fields.cover = result.cover;
+        fields.rawgId = null;
+      }
+      // notify: pages re-render their cards (a cover may have arrived).
+      return data.update(gameId, fields, { notify: true });
+    }
+
+    const errorText = (kind) => ERROR_TEXT[kind] || ERROR_TEXT.network;
+    const clearCache = () => storage.remove(KEYS.igdbCache);
+
+    return { search, bestMatch, applyResult, errorText, clearCache, getCached };
+  })();
+
+  /* ======================================================================
      9. NAVIGATION
      The logo button toggles: a drawer on small screens, a rail on large ones.
      ====================================================================== */
@@ -983,7 +1287,7 @@
       document.documentElement.classList.toggle('nav-locked', open);
 
       // While the drawer is open, everything behind it is unreachable.
-      [els.main, els.footer, els.skip, els.profile].forEach((node) => setInert(node, open));
+      [els.main, els.footer, els.skip, els.profile, els.themeToggle].forEach((node) => setInert(node, open));
 
       navLinks().forEach((link) => {
         if (collapsedRail) link.setAttribute('title', link.dataset.label || '');
@@ -1216,10 +1520,23 @@
       select.append(h('option', { value: key, text: STATUS_INFO[key].label, selected: key === game.status }));
     });
 
+    const cross = isCrossPlatform(game);
     const body = h('div', { class: 'card-body' },
-      h('h2', { class: 'card-title', text: game.title }),
+      // The title is a real <button> (keyboard + screen readers) that opens the
+      // details dialog. The <article> itself stays an article, because it
+      // already holds other controls (star, edit, delete, status).
+      h('h2', { class: 'card-title' },
+        h('button', {
+          type: 'button', class: 'card-title-btn', 'aria-haspopup': 'dialog',
+          dataset: { role: 'details', action: 'details' },
+        }, game.title, h('span', { class: 'sr-only', text: ' details' }))),
       h('div', { class: 'card-meta' },
-        h('p', { class: 'card-platform' }, h('span', { class: 'sr-only', text: 'Platform: ' }), game.platform),
+        h('p', { class: 'card-platform' },
+          h('span', { class: 'sr-only', text: cross ? 'Platforms: ' : 'Platform: ' }), platformText(game)),
+        // A word plus an icon, so it isn't colour alone. Screen readers already
+        // hear the platform list, so the badge itself stays quiet.
+        cross ? h('span', { class: 'platform-badge', 'aria-hidden': 'true' },
+          h('span', { text: '⇄' }), ' Cross-platform') : null,
         // The select already announces the status, so the badge is visual-only.
         h('span', { class: `status-badge status-${game.status}`, 'aria-hidden': 'true' },
           h('span', { text: info.icon }), ` ${info.label}`)),
@@ -1410,21 +1727,117 @@
         if (emptyAction.dataset.action && handlers.empty) handlers.empty(emptyAction.dataset.action, emptyAction);
         return;
       }
-      const btn = e.target.closest('button[data-action]');
-      if (!btn || btn.disabled) return;
-      const card = btn.closest('.game-card');
+      const card = e.target.closest('.game-card');
       if (!card || card.dataset.removing) return; // ignore clicks on a card that is leaving
-      const fn = handlers[btn.dataset.action];
-      if (fn) fn(card.dataset.id, card, btn);
+      const btn = e.target.closest('button[data-action]');
+      if (btn) {
+        if (btn.disabled) return;
+        if (btn.dataset.action === 'details') { details.open(card.dataset.id, btn); return; }
+        const fn = handlers[btn.dataset.action];
+        if (fn) fn(card.dataset.id, card, btn);
+        return;
+      }
+      // A click anywhere else on the card opens the details too, EXCEPT on its
+      // own controls (the status select, links, ...), which keep their job.
+      if (e.target.closest('select, button, a, input, label, textarea')) return;
+      if (String(window.getSelection ? window.getSelection() : '').length) return; // they were selecting text
+      details.open(card.dataset.id, card.querySelector('[data-role="details"]'));
     });
     container.addEventListener('change', (e) => {
       const select = e.target.closest('[data-role="status"]');
       if (!select || !handlers.status) return;
       const card = select.closest('.game-card');
-      if (card && !card.dataset.removing) handlers.status(card.dataset.id, select.value, card);
+      if (!card || card.dataset.removing) return;
+      // Read everything we need BEFORE the handler runs: it re-renders the
+      // grid, so this card (and its select) may be replaced or filtered away.
+      const id = card.dataset.id;
+      const value = select.value;
+      const wasCompleted = card.dataset.status === 'completed';
+      const rect = card.getBoundingClientRect();
+      handlers.status(id, value, card);
+      // Celebrate only if the change really happened (setStatus can refuse).
+      const game = data.find(id);
+      if (value === 'completed' && !wasCompleted && game && game.status === 'completed') celebrate(rect);
     });
     container.addEventListener('pointermove', onGridPointerMove);
     container.addEventListener('pointerleave', resetTilt);
+  }
+
+  /* ----- "Completed" celebration: confetti burst + stamp -----
+     celebrate(rect) takes the card's on-screen box (from getBoundingClientRect)
+     and draws in a fixed layer on top of the page, NOT inside the card. The
+     grid re-renders right after a status change (and a filter may remove the
+     card), so anything put inside the card could vanish mid-animation.
+     The layer is aria-hidden: setStatus() already announced the change.
+     With reduced motion: no confetti, and the stamp only fades in and out. */
+  const CONFETTI_COUNT = 18;
+  const CONFETTI_SHAPES = ['square', 'circle', 'strip'];
+  const CONFETTI_COLORS = ['accent', 'progress', 'slate', 'ink']; // CSS classes -> colour tokens
+  const MAX_BURSTS = 3; // rapid changes: stamps always show, confetti is capped
+  let activeBursts = 0;
+
+  const randomBetween = (min, max) => min + Math.random() * (max - min);
+
+  function celebrate(rect) {
+    if (!rect || !rect.width || !rect.height) return;
+    const viewportH = window.innerHeight || document.documentElement.clientHeight;
+    if (rect.bottom < 0 || rect.top > viewportH) return; // card is off screen: nothing to see
+
+    const layer = h('div', { class: 'celebrate-layer', 'aria-hidden': 'true' });
+    Object.assign(layer.style, {
+      left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
+    });
+    const stamp = h('span', { class: 'complete-stamp' }, h('span', { text: STATUS_INFO.completed.icon }), ' Completed');
+    layer.append(stamp);
+    document.body.append(layer);
+
+    const jobs = [playStamp(stamp)];
+    if (!motion.isReduced() && activeBursts < MAX_BURSTS) jobs.push(burstConfetti(layer, rect));
+    // Whatever happens, the layer is removed when every animation has settled.
+    Promise.all(jobs).finally(() => layer.remove());
+  }
+
+  /**
+   * Pop in, hold, fade out. It is three animate() calls rather than one,
+   * because reduced motion turns each call into a short fade (animate() keeps
+   * only the opacity), so the stamp still stays readable for the hold.
+   */
+  async function playStamp(stamp) {
+    await animate(stamp, [
+      { opacity: 0, transform: 'rotate(-12deg) scale(1.8)' },
+      { opacity: 1, transform: 'rotate(-12deg) scale(1)' },
+    ], { duration: 280, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    await sleep(750);
+    await animate(stamp, [
+      { opacity: 1, transform: 'rotate(-12deg) scale(1)' },
+      { opacity: 0, transform: 'rotate(-12deg) scale(0.92)' },
+    ], { duration: 320, easing: 'ease-in', fill: 'forwards' });
+  }
+
+  /**
+   * Each piece starts at the card's centre, flies up and out, then drifts
+   * down while fading. fill: 'forwards' keeps it invisible at the end, so it
+   * can't flash back to the centre before the layer is removed.
+   */
+  async function burstConfetti(layer, rect) {
+    activeBursts += 1;
+    const spreadX = Math.min(rect.width, 320) * 0.75;
+    const pieces = [];
+    for (let i = 0; i < CONFETTI_COUNT; i += 1) {
+      const shape = CONFETTI_SHAPES[i % CONFETTI_SHAPES.length];
+      const colour = CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)];
+      const piece = h('span', { class: `confetti confetti-${shape} confetti-${colour}` });
+      layer.append(piece);
+      const dx = randomBetween(-spreadX, spreadX);
+      const dy = randomBetween(-150, -60); // negative = upwards
+      const spin = randomBetween(-540, 540);
+      pieces.push(animate(piece, [
+        { opacity: 1, transform: 'translate(0, 0) rotate(0deg) scale(.6)' },
+        { opacity: 1, transform: `translate(${dx}px, ${dy}px) rotate(${spin * 0.7}deg) scale(1)`, offset: 0.55 },
+        { opacity: 0, transform: `translate(${dx * 1.15}px, ${dy + 90}px) rotate(${spin}deg) scale(1)` },
+      ], { duration: randomBetween(850, 1250), easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'forwards' }));
+    }
+    try { await Promise.all(pieces); } finally { activeBursts -= 1; }
   }
 
   /* ----- Shared card actions ----- */
@@ -1495,11 +1908,12 @@
   /* ---------- Add / Edit game dialog (same <dialog>, two modes) ---------- */
   const gameDialog = (() => {
     const d = {};
-    const FIELD_KEYS = ['title', 'platform', 'status', 'cover'];
+    const FIELD_KEYS = ['title', 'platforms', 'status', 'cover'];
     let mode = 'add';
     let editingId = null;
     let opener = null;
     let openerCardId = null;
+    let returnRole = 'edit'; // which control on the card gets focus back if the opener was rebuilt
     let onSaved = null;
     let chosen = { url: '', rawgId: null }; // what the user picked from the RAWG list
     let skipAuto = false;                  // "None of these" was picked: don't auto-fetch on save
@@ -1507,7 +1921,13 @@
     let busy = false;
     let ready = false;
 
-    const fieldFor = (key) => ({ title: d.title, platform: d.platform, status: d.status, cover: d.cover })[key];
+    // For "platforms" the field is the <fieldset> of checkboxes.
+    const fieldFor = (key) => ({ title: d.title, platforms: d.platforms, status: d.status, cover: d.cover })[key];
+    const platformBoxes = () => (d.platforms ? [...d.platforms.querySelectorAll('input[type="checkbox"]')] : []);
+    const checkedPlatforms = () => {
+      const picked = new Set(platformBoxes().filter((box) => box.checked).map((box) => box.value));
+      return PLATFORMS.filter((p) => picked.has(p)); // keep the standard order
+    };
     const errorFor = (key) => d.form.querySelector(`[data-error-for="${key}"]`);
 
     function linkErrors() {
@@ -1525,6 +1945,17 @@
       const field = fieldFor(key);
       const error = errorFor(key);
       if (!field) return;
+      if (key === 'platforms') {
+        // aria-invalid isn't allowed on a fieldset, so each checkbox carries it,
+        // and data-invalid on the fieldset drives the red border in CSS.
+        platformBoxes().forEach((box) => {
+          if (message) box.setAttribute('aria-invalid', 'true');
+          else box.removeAttribute('aria-invalid');
+        });
+        field.toggleAttribute('data-invalid', Boolean(message));
+        if (error) { error.textContent = message || ''; error.hidden = !message; }
+        return;
+      }
       if (message) {
         field.setAttribute('aria-invalid', 'true');
         if (error) { error.textContent = message; error.hidden = false; }
@@ -1537,14 +1968,14 @@
     function validate() {
       const values = {
         title: d.title.value.trim(),
-        platform: d.platform.value,
+        platforms: checkedPlatforms(),
         status: d.status.value,
         cover: d.cover.value.trim(),
       };
       const errors = {};
       if (!values.title) errors.title = 'Enter a title for the game.';
       else if (values.title.length > 80) errors.title = 'Use 80 characters or fewer.';
-      if (!PLATFORMS.includes(values.platform)) errors.platform = 'Choose a platform.';
+      if (!values.platforms.length) errors.platforms = 'Choose at least one platform.';
       if (!STATUS_KEYS.includes(values.status)) errors.status = 'Choose a status.';
       if (values.cover && !isValidCover(values.cover)) {
         errors.cover = 'Enter a full link starting with http:// or https://, or leave this blank.';
@@ -1552,7 +1983,8 @@
       let firstInvalid = null;
       FIELD_KEYS.forEach((key) => {
         setFieldError(key, errors[key] || '');
-        if (errors[key] && !firstInvalid) firstInvalid = fieldFor(key);
+        // A fieldset can't take focus, so for platforms focus its first checkbox.
+        if (errors[key] && !firstInvalid) firstInvalid = key === 'platforms' ? platformBoxes()[0] : fieldFor(key);
       });
       return { ok: !firstInvalid, values, firstInvalid };
     }
@@ -1698,17 +2130,19 @@
       show();
     }
 
-    function openEdit(game, trigger) {
+    /** returnTo: 'details' when opened from the details dialog, so focus goes back to the title button. */
+    function openEdit(game, trigger, { returnTo = 'edit' } = {}) {
       if (!ready || !game || d.dialog.open) return;
       mode = 'edit';
       editingId = game.id;
       opener = trigger || document.activeElement;
       openerCardId = game.id;
+      returnRole = returnTo;
       resetForm();
       d.heading.textContent = 'Edit game';
       if (d.submit) d.submit.textContent = 'Save changes';
       d.title.value = game.title;
-      d.platform.value = game.platform;
+      platformBoxes().forEach((box) => { box.checked = game.platforms.includes(box.value); });
       d.status.value = game.status;
       d.cover.value = game.cover;
       chosen = { url: game.cover, rawgId: game.rawgId };
@@ -1723,7 +2157,7 @@
       const v = result.values;
       const fields = {
         title: v.title,
-        platform: v.platform,
+        platforms: v.platforms,
         status: v.status,
         cover: v.cover,
         rawgId: v.cover && v.cover === chosen.url ? chosen.rawgId : null,
@@ -1756,7 +2190,7 @@
       // The Edit button was rebuilt by render(), so find the new one for the same card.
       let target = opener && opener.isConnected ? opener : null;
       if (!target && openerCardId) {
-        target = document.querySelector(`.game-card[data-id="${CSS.escape(openerCardId)}"] [data-role="edit"]`);
+        target = document.querySelector(`.game-card[data-id="${CSS.escape(openerCardId)}"] [data-role="${CSS.escape(returnRole)}"]`);
       }
       if (target) target.focus({ preventScroll: true });
       else focusFallback();
@@ -1768,7 +2202,7 @@
       if (!d.dialog || !d.form) return false;
       d.heading = document.getElementById('game-dialog-title');
       d.title = document.getElementById('game-title');
-      d.platform = document.getElementById('game-platform');
+      d.platforms = document.getElementById('game-platforms');
       d.status = document.getElementById('game-status');
       d.cover = document.getElementById('game-cover');
       d.cancel = document.getElementById('game-cancel');
@@ -1778,7 +2212,7 @@
       d.coverStatus = document.getElementById('cover-status');
       d.results = document.getElementById('cover-results');
       d.resultList = document.getElementById('cover-result-list');
-      if (!d.title || !d.platform || !d.status || !d.cover || !d.heading) return false;
+      if (!d.title || !d.platforms || !d.status || !d.cover || !d.heading) return false;
       onSaved = callback || null;
       ready = true;
 
@@ -1786,7 +2220,10 @@
       d.form.addEventListener('submit', onSubmit);
       FIELD_KEYS.forEach((key) => {
         const field = fieldFor(key);
-        if (field) field.addEventListener('input', () => setFieldError(key, ''));
+        if (!field) return;
+        // Checkboxes: only clear the error once at least one is ticked again.
+        if (key === 'platforms') field.addEventListener('change', () => { if (checkedPlatforms().length) setFieldError(key, ''); });
+        else field.addEventListener('input', () => setFieldError(key, ''));
       });
       // A new title makes old RAWG results meaningless.
       d.title.addEventListener('input', () => { if (d.results && !d.results.hidden) clearResults(); skipAuto = false; });
@@ -1807,7 +2244,356 @@
       return true;
     }
 
-    return { setup, openAdd, openEdit, isOpen: () => Boolean(d.dialog && d.dialog.open) };
+    return { setup, openAdd, openEdit, isOpen: () => Boolean(d.dialog && d.dialog.open), isReady: () => ready };
+  })();
+
+  /* ---------- Game details dialog ----------
+     One native <dialog>, built the first time it is needed and reused.
+     Opening it:
+       1. shows what we already know (title, platforms, status, cover) at once,
+       2. if the game has never been looked up (igdbId is null), shows a
+          shimmer and asks IGDB, then SAVES the details onto the game so the
+          lookup never happens again for it,
+       3. "Not the right game?" lists up to 5 matches as radio buttons;
+          picking one replaces the saved details.
+     All text goes in with textContent (through h()), never innerHTML.       */
+  const details = (() => {
+    const ui = {};
+    let built = false;
+    let gameId = null;
+    let opener = null;      // the title button that opened the dialog
+    let handoff = false;    // true while Edit takes over, so closing doesn't steal focus back
+    let loadSeq = 0;        // bumps on every new load and on close: older answers are then stale
+    let matches = [];       // results for "Not the right game?"
+    let matchLoading = false;
+    let announceTimer = 0;
+
+    /* ----- Formatting ----- */
+    function formatDate(date, opts, timeZone) {
+      try { return new Intl.DateTimeFormat('en-US', { ...opts, timeZone }).format(date); } catch (_) { return ''; }
+    }
+
+    /** "2022-02-25" -> "February 25, 2022"; "2022-02" -> "February 2022"; "2022" -> "2022". */
+    function formatRelease(value) {
+      const [y, m, d] = String(value || '').split('-').map(Number);
+      if (!y) return '';
+      if (!m) return String(y);
+      // UTC on both sides, so the day can't shift in time zones west of London.
+      const date = new Date(Date.UTC(y, m - 1, d || 1));
+      return formatDate(date, d ? { year: 'numeric', month: 'long', day: 'numeric' } : { year: 'numeric', month: 'long' }, 'UTC') || value;
+    }
+
+    const formatAdded = (ms) => formatDate(new Date(ms), { year: 'numeric', month: 'long', day: 'numeric' });
+
+    /* ----- Build once ----- */
+    function fact(label) {
+      const dt = h('dt', { text: label });
+      const dd = h('dd');
+      return { row: h('div', { class: 'details-fact' }, dt, dd), dt, dd };
+    }
+
+    function build() {
+      ui.cover = h('div', { class: 'details-cover', 'aria-hidden': 'true' });
+      ui.title = h('h2', { id: 'details-title', class: 'details-title', tabindex: '-1' });
+      ui.platforms = h('p', { class: 'details-platforms' });
+      ui.status = h('span', { class: 'status-badge' });
+      ui.favorite = h('span', { class: 'details-fav' }, h('span', { 'aria-hidden': 'true', text: '★' }), ' Favorite');
+      ui.facts = {
+        released: fact('Released'),
+        developers: fact('Developer'),
+        publishers: fact('Publisher'),
+        genres: fact('Genres'),
+        added: fact('Added'),
+      };
+      ui.factList = h('dl', { class: 'details-facts' }, ...Object.values(ui.facts).map((f) => f.row));
+      ui.shimmer = h('div', { class: 'details-shimmer', 'aria-hidden': 'true', hidden: true });
+      ui.message = h('p', { class: 'details-message' });
+      ui.retry = h('button', { type: 'button', class: 'btn btn-secondary', text: 'Retry' });
+      ui.notice = h('div', { class: 'details-notice', hidden: true }, ui.message, ui.retry);
+      ui.summaryText = h('p', { class: 'details-summary-text' });
+      ui.summary = h('section', { class: 'details-summary', 'aria-labelledby': 'details-about' },
+        h('h3', { id: 'details-about', text: 'About' }), ui.summaryText);
+      ui.body = h('div', { class: 'details-body' }, ui.factList, ui.shimmer, ui.notice, ui.summary);
+
+      ui.matchBtn = h('button', {
+        type: 'button', class: 'btn btn-secondary', 'aria-expanded': 'false', 'aria-controls': 'details-matches',
+        text: 'Not the right game?',
+      });
+      ui.matchStatus = h('p', { class: 'cover-status', hidden: true });
+      ui.matchList = h('div', { class: 'cover-result-list' });
+      ui.matches = h('fieldset', { id: 'details-matches', class: 'cover-results', hidden: true },
+        h('legend', { text: 'Choose the right game' }), ui.matchList);
+
+      ui.edit = h('button', { type: 'button', class: 'btn btn-secondary', 'aria-haspopup': 'dialog', text: 'Edit' });
+      ui.close = h('button', { type: 'button', class: 'btn btn-primary', text: 'Close' });
+
+      ui.dialog = h('dialog', { class: 'details-dialog', 'aria-labelledby': 'details-title' },
+        h('div', { class: 'details-inner' },
+          h('div', { class: 'details-hero' },
+            ui.cover,
+            h('div', { class: 'details-head' }, ui.title, ui.platforms,
+              h('div', { class: 'details-badges' }, ui.status, ui.favorite))),
+          ui.body,
+          h('div', { class: 'details-match' }, ui.matchBtn, ui.matchStatus, ui.matches),
+          // IGDB asks for a visible credit wherever its data is shown.
+          h('p', { class: 'details-credit' }, 'Game data from ', h('a', { href: 'https://www.igdb.com', text: 'IGDB.com' })),
+          h('div', { class: 'dialog-actions' }, ui.edit, ui.close)));
+
+      ui.close.addEventListener('click', () => ui.dialog.close());
+      // The dialog has no padding of its own, so a click whose target is the
+      // <dialog> itself landed on the backdrop.
+      ui.dialog.addEventListener('click', (e) => { if (e.target === ui.dialog) ui.dialog.close(); });
+      ui.dialog.addEventListener('close', onClose);
+      ui.edit.addEventListener('click', openEditor);
+      ui.retry.addEventListener('click', () => load());
+      ui.matchBtn.addEventListener('click', toggleMatches);
+      ui.matchList.addEventListener('change', onPickMatch);
+      // Data changed (a lookup saved, another tab edited or deleted the game): refresh or close.
+      on('games', () => {
+        if (!ui.dialog.open) return;
+        const game = data.find(gameId);
+        if (game) renderGame(game);
+        else ui.dialog.close();
+      });
+
+      document.body.append(ui.dialog);
+      built = true;
+    }
+
+    /* ----- Render ----- */
+    function setFact(key, value, label) {
+      const f = ui.facts[key];
+      f.dd.textContent = value || '';
+      if (label) f.dt.textContent = label;
+      f.row.hidden = !value; // empty fields are hidden, not shown blank
+    }
+
+    function renderCover(game) {
+      // Only rebuild when the picture changed, so a refresh doesn't flicker.
+      if (ui.cover.dataset.for === `${game.title}|${game.cover}`) return;
+      ui.cover.dataset.for = `${game.title}|${game.cover}`;
+      // Same idea as the cards: gradient + initials underneath, the image on top.
+      ui.cover.replaceChildren(h('div', { class: `card-fallback hue-${hashString(game.title) % 4}`, text: initials(game.title) }));
+      if (game.cover) {
+        const img = h('img', { class: 'details-img', alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src: game.cover });
+        img.addEventListener('error', () => img.remove(), { once: true }); // broken link: the initials show
+        ui.cover.append(img);
+      }
+    }
+
+    function renderGame(game) {
+      renderCover(game);
+      ui.title.textContent = game.title;
+      ui.platforms.replaceChildren(
+        h('span', { class: 'sr-only', text: game.platforms.length > 1 ? 'Platforms: ' : 'Platform: ' }), platformText(game));
+      const info = STATUS_INFO[game.status];
+      ui.status.className = `status-badge status-${game.status}`;
+      ui.status.replaceChildren(h('span', { class: 'sr-only', text: 'Status: ' }),
+        h('span', { 'aria-hidden': 'true', text: info.icon }), ` ${info.label}`);
+      ui.favorite.hidden = !game.favorite;
+
+      setFact('released', formatRelease(game.releaseDate));
+      setFact('developers', game.developers.join(', '), game.developers.length > 1 ? 'Developers' : 'Developer');
+      setFact('publishers', game.publishers.join(', '), game.publishers.length > 1 ? 'Publishers' : 'Publisher');
+      setFact('genres', game.genres.join(', '), game.genres.length === 1 ? 'Genre' : 'Genres');
+      setFact('added', formatAdded(game.addedAt));
+      ui.summaryText.textContent = game.summary;
+      ui.summary.hidden = !game.summary;
+
+      // "Not the right game?" only makes sense once a match was saved.
+      ui.matchBtn.hidden = game.igdbId === null;
+      // Edit needs the Add/Edit dialog, which a page sets up with gameDialog.setup().
+      ui.edit.hidden = !gameDialog.isReady();
+    }
+
+    /** Placeholder bars with a moving sheen while details load. The sheen is
+        pure movement, so with reduced motion animate() skips it: static bars. */
+    function showShimmer(on) {
+      ui.shimmer.hidden = !on;
+      if (on) ui.body.setAttribute('aria-busy', 'true');
+      else ui.body.removeAttribute('aria-busy');
+      // Removing the bars also ends their endless animations.
+      ui.shimmer.replaceChildren();
+      if (!on) return;
+      ['70%', '45%', '60%', '100%', '92%', '80%'].forEach((width, i) => {
+        const bar = h('span', { class: 'shimmer-line' });
+        bar.style.width = width;
+        ui.shimmer.append(bar);
+        animate(bar, [{ backgroundPosition: '100% 0' }, { backgroundPosition: '-100% 0' }],
+          { duration: 1400, delay: i * 60, iterations: Infinity, easing: 'linear', fill: 'none' });
+      });
+    }
+
+    function setNotice(text, withRetry = false) {
+      ui.message.textContent = text || '';
+      ui.retry.hidden = !withRetry;
+      ui.notice.hidden = !text;
+    }
+
+    /* ----- Lookup ----- */
+    async function load() {
+      const game = data.find(gameId);
+      if (!game) return;
+      const { id, title } = game;
+      const seq = ++loadSeq;
+      setNotice('');
+      showShimmer(true);
+      announce(`Loading details for ${title}`);
+
+      // igdb.search() reuses a request that is already running for the same
+      // title, so repeated clicks never send the same request twice.
+      const result = await igdb.search(title);
+
+      // Save first, even if the dialog was closed meanwhile, so this game is never looked up again.
+      if (result.ok && result.results.length) {
+        const current = data.find(id);
+        if (current && current.igdbId === null) igdb.applyResult(id, igdb.bestMatch(title, result.results));
+      }
+      if (seq !== loadSeq || !ui.dialog.open || gameId !== id) return; // stale: the dialog moved on
+
+      showShimmer(false);
+      if (!result.ok || !result.results.length) {
+        const message = igdb.errorText(result.ok ? 'none' : result.error);
+        setNotice(message, true);
+        announce(`Couldn't load details. ${message}`);
+        return;
+      }
+      matches = result.results;
+      const saved = data.find(id);
+      if (saved) renderGame(saved);
+      announce('Details loaded');
+    }
+
+    /* ----- "Not the right game?" ----- */
+    function renderMatches(game) {
+      ui.matchList.replaceChildren(...matches.map((r, i) => {
+        const id = `details-match-${i}`;
+        const input = h('input', {
+          type: 'radio', name: 'details-match', id, value: String(r.id), class: 'cover-radio', checked: r.id === game.igdbId,
+        });
+        let thumb = h('span', { class: 'cover-thumb cover-thumb-missing', 'aria-hidden': 'true' });
+        if (r.cover) {
+          thumb = h('img', { class: 'cover-thumb', alt: '', width: '48', height: '64', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', src: r.cover });
+          thumb.addEventListener('error', () => {
+            thumb.replaceWith(h('span', { class: 'cover-thumb cover-thumb-missing', 'aria-hidden': 'true' }));
+          }, { once: true });
+        }
+        return h('label', { class: 'cover-option', for: id }, input, thumb,
+          h('span', { class: 'cover-name' },
+            h('span', { class: 'cover-title', text: r.name }),
+            h('span', { class: 'cover-year', text: r.year ? `Released ${r.year}` : 'Release year unknown' })));
+      }));
+    }
+
+    async function toggleMatches() {
+      if (matchLoading) return; // a lookup for the list is already running
+      if (ui.matchBtn.getAttribute('aria-expanded') === 'true') {
+        ui.matches.hidden = true;
+        ui.matchStatus.hidden = true;
+        ui.matchBtn.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      const game = data.find(gameId);
+      if (!game) return;
+      ui.matchBtn.setAttribute('aria-expanded', 'true');
+      if (!matches.length) matches = igdb.getCached(game.title) || [];
+      if (!matches.length) {
+        const { id } = game;
+        const seq = loadSeq;
+        matchLoading = true;
+        ui.matchBtn.setAttribute('aria-disabled', 'true');
+        ui.matchStatus.textContent = 'Looking for other matches…';
+        ui.matchStatus.hidden = false;
+        announce('Looking for other matches');
+        const result = await igdb.search(game.title);
+        matchLoading = false;
+        ui.matchBtn.removeAttribute('aria-disabled');
+        if (seq !== loadSeq || !ui.dialog.open || gameId !== id) return;
+        if (!result.ok || !result.results.length) {
+          // The button itself works as "try again": press it twice.
+          ui.matchBtn.setAttribute('aria-expanded', 'false');
+          ui.matchStatus.textContent = igdb.errorText(result.ok ? 'none' : result.error);
+          announce(ui.matchStatus.textContent);
+          return;
+        }
+        matches = result.results;
+      }
+      ui.matchStatus.hidden = true;
+      renderMatches(data.find(gameId) || game);
+      ui.matches.hidden = false;
+      const first = ui.matchList.querySelector('input:checked') || ui.matchList.querySelector('input');
+      if (first) first.focus();
+      announce(`${plural(matches.length, 'possible match', 'possible matches')}. Use the arrow keys to choose one`);
+    }
+
+    function onPickMatch(e) {
+      const input = e.target.closest('input[type="radio"]');
+      if (!input || !input.checked) return;
+      const result = matches.find((r) => String(r.id) === input.value);
+      if (!result || !igdb.applyResult(gameId, result)) return;
+      // Arrow keys pick as they move, so wait until they settle before speaking.
+      clearTimeout(announceTimer);
+      announceTimer = setTimeout(() => announce(`Details updated to ${result.name}`), 500);
+    }
+
+    /* ----- Open / close ----- */
+    function open(id, trigger) {
+      const game = data.find(id);
+      if (!game) return;
+      if (!built) build();
+      // Already open (a fast double click), or a very old browser.
+      if (ui.dialog.open || typeof ui.dialog.showModal !== 'function') return;
+      gameId = id;
+      opener = trigger || null;
+      handoff = false;
+      matches = [];
+      ui.matches.hidden = true;
+      ui.matchStatus.hidden = true;
+      ui.matchList.replaceChildren();
+      ui.matchBtn.setAttribute('aria-expanded', 'false');
+      setNotice('');
+      showShimmer(false);
+      renderGame(game);
+
+      ui.dialog.showModal();
+      ui.dialog.scrollTop = 0;
+      ui.title.focus(); // screen readers start at the game's name
+      // Fade + slight scale (a plain fade with reduced motion), and fade the blurred backdrop.
+      animate(ui.dialog, [{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 240 });
+      animate(ui.dialog, [{ opacity: 0 }, { opacity: 1 }], { duration: 240, pseudoElement: '::backdrop' });
+
+      if (game.igdbId === null) load();
+    }
+
+    /** The title button for the open game. The grid may have been rebuilt
+        (a lookup saved a cover), so the original button can be gone. */
+    function titleButton() {
+      if (opener && opener.isConnected) return opener;
+      return document.querySelector(`.game-card[data-id="${CSS.escape(gameId)}"] [data-role="details"]`);
+    }
+
+    function openEditor() {
+      const game = data.find(gameId);
+      if (!game || !gameDialog.isReady()) return;
+      // Hand over to the Edit dialog. When it closes, focus returns to this
+      // game's title button, even if saving rebuilds the cards again.
+      handoff = true;
+      ui.dialog.close();
+      gameDialog.openEdit(game, titleButton(), { returnTo: 'details' });
+    }
+
+    function onClose() {
+      loadSeq += 1; // a lookup still running will save its data, but won't touch the closed dialog
+      clearTimeout(announceTimer);
+      showShimmer(false);
+      if (handoff) { handoff = false; return; }
+      // The cards may have been rebuilt while the dialog was open, so look the button up again.
+      const target = gameId ? titleButton() : null;
+      if (target) target.focus({ preventScroll: true });
+      else focusFallback();
+    }
+
+    return { open, isOpen: () => Boolean(built && ui.dialog.open) };
   })();
 
   /* ---------- Confirm dialog (built on demand, removed after use) ---------- */
@@ -1907,6 +2693,36 @@
     });
   }
 
+  /**
+   * The sun/moon button in the sidebar, next to Profile. It is built here so
+   * no page's HTML has to change. It is a toggle button: the label stays
+   * "Dark mode" and aria-pressed says whether it is on. The icon shows the
+   * current mode, so the state is never shown by colour alone.
+   */
+  function setupThemeToggle() {
+    if (!els.sidebar || els.themeToggle) return;
+    const btn = h('button', { type: 'button', class: 'theme-toggle', 'aria-label': 'Dark mode' },
+      icon(ICONS.moon, 'theme-icon theme-icon-moon'),
+      icon(ICONS.sun, 'theme-icon theme-icon-sun'));
+
+    const sync = () => {
+      const dark = theme.get() === 'dark';
+      btn.setAttribute('aria-pressed', String(dark));
+      btn.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    };
+
+    btn.addEventListener('click', () => {
+      theme.toggle();
+      announce(theme.get() === 'dark' ? 'Dark mode on' : 'Light mode on');
+    });
+    on('theme', sync); // Settings page, the device, or another tab changed it
+    sync();
+
+    if (els.profile && els.profile.parentElement === els.sidebar) els.sidebar.insertBefore(btn, els.profile);
+    else els.sidebar.append(btn);
+    els.themeToggle = btn;
+  }
+
   function setupStorageSync() {
     window.addEventListener('storage', (e) => {
       try { if (e.storageArea && e.storageArea !== window.localStorage) return; } catch (_) { return; }
@@ -1914,6 +2730,7 @@
       if (all || e.key === KEYS.games) data.syncFromStorage();
       if (all || e.key === KEYS.rail) nav.syncRail();
       if (all || e.key === KEYS.motion) motion.apply();
+      if (all || e.key === KEYS.theme) theme.apply();
       if (all || e.key === KEYS.rawgKey) emit('rawgKey', { hasKey: rawg.hasKey() });
       if (all || e.key === KEYS.view) emit('view', {});
     });
@@ -1930,6 +2747,8 @@
     const run = () => {
       safe('connect', connect);
       safe('motion', motion.apply);
+      safe('theme', theme.apply);
+      safe('theme toggle', setupThemeToggle); // before nav, so the drawer can make it inert
       const info = safe('load', data.load) || { firstRun: false, recovered: false };
       safe('navigation', nav.setup);
       safe('keys', setupGlobalKeys);
@@ -1952,10 +2771,11 @@
   window.OmniPlay = Object.freeze({
     KEYS, PLATFORMS, STATUS_KEYS, STATUS_INFO, SEED_GAMES, ICONS, UNDO_MS,
     h, icon, uid, debounce, sleep, storage, isValidCover, safe, plural, on,
-    animate, motion, announce, showToast, setFocusFallback,
+    platformText, platformWords, isCrossPlatform, onPlatform, platformMatches,
+    animate, motion, theme, announce, showToast, setFocusFallback,
     data, rawg, nav: { setRailCollapsed: nav.setRailCollapsed, isRailCollapsed: nav.isRailCollapsed },
     buildCard, renderCards, buildEmptyState, createCounter, setCounter, countByStatus, bindCardGrid,
     actions: { setStatus, toggleFavorite, deleteWithUndo, animateOut },
-    gameDialog, confirmDialog, runEntrance, addRipple, start,
+    celebrate, gameDialog, details, igdb, confirmDialog, runEntrance, addRipple, start,
   });
 })();

@@ -1,6 +1,6 @@
 /* ==========================================================================
    OmniPlay — settings.js  (settings.html)
-   RAWG key, desktop sidebar, motion override, and data tools (export, import,
+   RAWG key, desktop sidebar, colour theme, motion override, and data tools (export, import,
    clear covers, reset). Every change confirms with a toast, which is also
    spoken through the live region. Needs shared.js.
    ========================================================================== */
@@ -13,6 +13,7 @@
   const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
   const MAX_IMPORT_GAMES = 5000;
   const MOTION_LABELS = { system: 'System default', reduce: 'Always reduce', full: 'Never reduce' };
+  const THEME_LABELS = { system: 'System default', light: 'Light mode', dark: 'Dark mode' };
 
   const state = {
     savingKey: false,
@@ -34,6 +35,8 @@
     els.railRadios = [...document.querySelectorAll('input[name="rail"]')];
     els.motionRadios = [...document.querySelectorAll('input[name="motion"]')];
     els.motionSystem = document.querySelector('#motion-system-note');
+    els.themeRadios = [...document.querySelectorAll('input[name="theme"]')];
+    els.themeSystem = document.querySelector('#theme-system-note');
     els.exportBtn = document.querySelector('#export-btn');
     els.importInput = document.querySelector('#import-file');
     els.importError = document.querySelector('#import-error');
@@ -173,11 +176,18 @@
   }
 
   /* ======================================================================
-     SIDEBAR + MOTION
+     SIDEBAR + THEME + MOTION
      ====================================================================== */
   function syncRadios() {
     const rail = OP.nav.isRailCollapsed() ? 'collapsed' : 'expanded';
     els.railRadios.forEach((r) => { r.checked = r.value === rail; });
+    const themePref = OP.theme.getPref();
+    els.themeRadios.forEach((r) => { r.checked = r.value === themePref; });
+    if (els.themeSystem) {
+      els.themeSystem.textContent = OP.theme.systemPrefersLight()
+        ? 'Your device is currently set to light mode. The sun/moon button in the sidebar switches too.'
+        : 'Your device is currently set to dark mode. The sun/moon button in the sidebar switches too.';
+    }
     const pref = OP.motion.getPref();
     els.motionRadios.forEach((r) => { r.checked = r.value === pref; });
     if (els.motionSystem) {
@@ -197,6 +207,13 @@
           : 'Sidebar set to expanded on wide screens.');
       });
     });
+    els.themeRadios.forEach((radio) => {
+      radio.addEventListener('change', () => {
+        if (!radio.checked) return;
+        OP.theme.setPref(radio.value);
+        confirmChange(`Theme set to ${THEME_LABELS[radio.value]}.`);
+      });
+    });
     els.motionRadios.forEach((radio) => {
       radio.addEventListener('change', () => {
         if (!radio.checked) return;
@@ -206,6 +223,7 @@
     });
     OP.on('rail', syncRadios);   // the logo button changes it too
     OP.on('motion', syncRadios); // system setting or another tab
+    OP.on('theme', syncRadios);  // sidebar button, device setting or another tab
     syncRadios();
   }
 
@@ -251,8 +269,9 @@
    *   3. Accept either an OmniPlay export ({ games: [...] }) or a bare array.
    *   4. Run every entry through the SAME sanitizeGame() used on page load:
    *      unknown fields are dropped, titles are trimmed to 80 characters,
-   *      platform and status must be from our lists, and covers must be
-   *      http(s) links. Entries without a title are skipped and counted.
+   *      platforms and status must be from our lists, and covers must be
+   *      http(s) links. Old exports with a single "platform" are turned into
+   *      a one-item platforms list. Entries without a title are skipped and counted.
    *   5. Show a confirm dialog with the numbers. Nothing changes until "Replace".
    *   6. After replacing, Undo puts the old library back.
    * The data only ever reaches the page through textContent, never innerHTML.

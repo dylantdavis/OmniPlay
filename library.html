@@ -5,7 +5,30 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Main Library · OmniPlay</title>
+    <link rel="icon" href="favicon.ico" sizes="48x48">
+    <link rel="icon" href="styles/images/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="apple-touch-icon" href="styles/images/apple-touch-icon.png">
     <link href="main.css" rel="stylesheet">
+    <!-- Sets light/dark mode and reduced motion before the page paints, so there is no flash
+         of the wrong theme and the page-to-page transition already knows to use fades only.
+         shared.js owns both settings after this (see "MOTION" and "COLOUR THEME" there). -->
+    <script>
+        (function () {
+            var root = document.documentElement;
+            var theme = null, motion = null;
+            try {
+                theme = localStorage.getItem('omniplay.theme.v1');
+                motion = localStorage.getItem('omniplay.motion.v1');
+            } catch (e) { /* storage blocked: fall back to the device settings */ }
+            if (theme !== 'light' && theme !== 'dark') {
+                theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+            }
+            var reduce = motion === 'reduce' ||
+                (motion !== 'full' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            root.dataset.theme = theme;
+            root.dataset.motion = reduce ? 'reduce' : 'full';
+        })();
+    </script>
     <!-- shared.js first, then this page's script. Both deferred, so they run in order after the HTML is parsed. -->
     <script src="shared.js" defer></script>
     <script src="library.js" defer></script>
@@ -83,7 +106,6 @@
                         <option value="Xbox">Xbox</option>
                         <option value="Switch">Switch</option>
                         <option value="Mobile">Mobile</option>
-                        <option value="Cross Platform">Cross Platform</option>
                         <option value="Other">Other</option>
                     </select>
                 </div>
@@ -114,8 +136,8 @@
     <footer>
         <p>Dylan Davis; 2026 OmniPlay. All rights reserved.</p>
         <p><a href="about.html">About OmniPlay</a></p>
-        <!-- RAWG requires a visible link back wherever its data is shown. -->
-        <p class="attribution"><a href="https://rawg.io/">Cover art from RAWG</a></p>
+        <!-- IGDB asks for a visible credit wherever its game data is shown. -->
+        <p class="attribution"><a href="https://www.igdb.com">Game data from IGDB.com</a></p>
     </footer>
 
     <div id="live-region" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -133,18 +155,21 @@
                 <p class="field-error" id="game-title-error" data-error-for="title" hidden></p>
             </div>
 
+            <!-- Checkboxes: a game can be on several platforms. PC is ticked by default;
+                 shared.js shows an error if none are ticked. -->
             <div class="field">
-                <label for="game-platform">Platform</label>
-                <select id="game-platform" name="platform" aria-describedby="game-platform-error">
-                    <option>PC</option>
-                    <option>PlayStation</option>
-                    <option>Xbox</option>
-                    <option>Switch</option>
-                    <option>Mobile</option>
-                    <option>Cross Platform</option>
-                    <option>Other</option>
-                </select>
-                <p class="field-error" id="game-platform-error" data-error-for="platform" hidden></p>
+                <fieldset class="choice-group platform-group" id="game-platforms" aria-describedby="game-platforms-error">
+                    <legend>Platforms <span class="req">(choose at least one)</span></legend>
+                    <div class="platform-options">
+                        <label class="choice"><input type="checkbox" name="platforms" value="PC" checked> PC</label>
+                        <label class="choice"><input type="checkbox" name="platforms" value="PlayStation"> PlayStation</label>
+                        <label class="choice"><input type="checkbox" name="platforms" value="Xbox"> Xbox</label>
+                        <label class="choice"><input type="checkbox" name="platforms" value="Switch"> Switch</label>
+                        <label class="choice"><input type="checkbox" name="platforms" value="Mobile"> Mobile</label>
+                        <label class="choice"><input type="checkbox" name="platforms" value="Other"> Other</label>
+                    </div>
+                    <p class="field-error" id="game-platforms-error" data-error-for="platforms" hidden></p>
+                </fieldset>
             </div>
 
             <div class="field">

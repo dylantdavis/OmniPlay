@@ -1,0 +1,14 @@
+{
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**",
+      "CLAUDE.md",
+      "NOTES.md",
+      "main-css-additions.css",
+      "*.zip"
+    ]
+  }
+}

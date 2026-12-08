@@ -20,6 +20,9 @@
     --accent: var(--mint);      /* primary actions */
     --progress: #f2c46d;   /* in progress */
     --done: var(--mint);        /* completed */
+    --shadow: var(--night);     /* drop shadows (light theme softens it) */
+
+    color-scheme: dark;         /* native scrollbars, inputs and pickers match */
 
     --font-display: "Outfit", "Trebuchet MS", sans-serif;
     --font-body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -253,7 +256,7 @@ div.search-bar > button:active {
     border-left: 8px solid var(--line);
 }
 
-#total-games       { border-left-color: var(--paper); }
+#total-games       { border-left-color: var(--ink); }
 #in-progress       { border-left-color: var(--progress); }
 #total-completed   { border-left-color: var(--done); }
 
@@ -520,6 +523,7 @@ body.is-resizing {
     position: relative;
     z-index: 0;
     flex: none;
+    align-self: center; /* line up with the theme button in the top bar */
     margin-left: 0;
     width: 44px;
     height: 44px;
@@ -538,7 +542,7 @@ body.is-resizing {
     border-right: 1px solid var(--line);
     /* first shadow fills the gap the spring overshoot would show on the left */
     box-shadow: -80px 0 0 0 var(--surface),
-        12px 0 32px color-mix(in srgb, var(--night) 70%, transparent);
+        12px 0 32px color-mix(in srgb, var(--shadow) 70%, transparent);
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -851,7 +855,7 @@ div.search-bar > button {
     background: var(--raised);
     border: 1px solid var(--slate);
     border-radius: var(--radius-lg);
-    box-shadow: 0 8px 28px color-mix(in srgb, var(--night) 80%, transparent);
+    box-shadow: 0 8px 28px color-mix(in srgb, var(--shadow) 80%, transparent);
 }
 
 .toast-error {
@@ -2018,4 +2022,636 @@ body {
 
 .file-input {
     width: 100%;
+}
+
+/* ---------- Light theme ----------
+   shared.js (and the small script in each page's <head>) sets
+   <html data-theme="light"> when the user picks light mode, or picks
+   "System default" on a device set to light. Every colour on the site comes
+   from these tokens, so swapping them here re-colours everything.
+   Some palette names now mean their ROLE, not their literal colour:
+   --night is still "the page background" and "text on an accent button",
+   so it becomes light here, and the accent becomes a deeper green so that
+   light text on it stays readable (about 5:1).                           */
+html[data-theme="light"] {
+    --night: #f5f6f4;
+    --surface: #ffffff;
+    --raised: #e8eeeb;
+    --line: #d2dcda;
+    --ink: #0b0f12;
+    --muted: #4b5d66;       /* ~6:1 on white */
+    --slate: #5b6f7b;       /* control borders, ~5:1 on white */
+    --mint: #2b7a46;        /* accent, focus ring and "completed": ~5:1 on white */
+    --progress: #b7791f;    /* amber dark enough to see on white */
+    --danger: #b3261e;      /* ~6:1 on white */
+    --shadow: #4b5d66;      /* softer shadows on a light page */
+
+    color-scheme: light;
+}
+
+/* Cover placeholders: the dark gradients would hide dark initials, so the
+   light theme uses pale tints of the palette instead. */
+html[data-theme="light"] .hue-0 { background: linear-gradient(135deg, color-mix(in srgb, var(--mint) 28%, var(--surface)), color-mix(in srgb, var(--slate) 22%, var(--surface))); }
+html[data-theme="light"] .hue-1 { background: linear-gradient(135deg, color-mix(in srgb, var(--slate) 26%, var(--surface)), var(--raised)); }
+html[data-theme="light"] .hue-2 { background: linear-gradient(135deg, var(--raised), color-mix(in srgb, var(--forest) 26%, var(--surface))); }
+html[data-theme="light"] .hue-3 { background: linear-gradient(135deg, color-mix(in srgb, var(--progress) 24%, var(--surface)), color-mix(in srgb, var(--mint) 18%, var(--surface))); }
+
+/* ---------- Theme toggle (sidebar, next to Profile) ----------
+   Mobile: sits in the top bar just left of Profile.
+   Desktop: sits just above Profile, and centres in the collapsed rail.   */
+.theme-toggle {
+    position: relative;
+    z-index: 0;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: auto; /* pushes this and Profile to the right of the bar */
+    padding: 0;
+    border-radius: 50%;
+    background: var(--raised);
+    border: 2px solid var(--slate);
+    color: var(--ink);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.theme-toggle:hover {
+    border-color: var(--accent);
+    background: var(--line);
+}
+
+.theme-icon {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* Show the icon for the mode that is ON right now. */
+html[data-theme="light"] .theme-icon-moon,
+html:not([data-theme="light"]) .theme-icon-sun {
+    display: none;
+}
+
+@media (min-width: 800px) {
+    .theme-toggle {
+        align-self: flex-start;
+        width: 48px;
+        height: 48px;
+        margin-left: 0.5rem;
+    }
+
+    /* The sidebar's 1.5rem gap is meant for nav vs. profile; pull these two together. */
+    .theme-toggle + .profile-btn {
+        margin-top: -1rem;
+    }
+
+    body[data-rail="collapsed"] .theme-toggle {
+        margin-left: 0;
+        align-self: center;
+    }
+}
+
+/* ---------- "What should I play?" picker (Dashboard) ---------- */
+.picker {
+    margin-bottom: 2rem;
+}
+
+.picker-result {
+    display: grid;
+    gap: 0.5rem;
+    padding: 1rem 1.25rem;
+    background: var(--raised);
+    border-left: 4px solid var(--accent);
+    border-radius: var(--radius-sm);
+}
+
+/* Empty Backlog: a dashed edge, the same shape cue the other empty states use. */
+.picker-result[data-phase="empty"] {
+    border: 1px dashed var(--slate);
+}
+
+.picker-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.4rem;
+    overflow-wrap: anywhere;
+}
+
+/* While titles flick past, keep them on one line so the box doesn't jump in height. */
+.picker-result[data-phase="shuffling"] .picker-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.picker-meta,
+.picker-message {
+    margin: 0;
+    color: var(--muted);
+}
+
+.picker-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 0.25rem;
+}
+
+/* ==========================================================================
+   Page-to-page view transitions
+   When you follow a link to another OmniPlay page, supporting browsers
+   (Chrome/Edge 126+, Safari 18.2+) animate between the two pages. Others
+   just load the page as normal.
+   Each named part is snapshotted separately:
+     sidebar   -> stays perfectly still (no animation at all)
+     page-main -> old content fades + slides up, new content fades + slides in
+     root      -> everything else (background, footer) swaps instantly
+   The ::view-transition-* pseudo-elements live on the NEW page, which is why
+   each page's <head> sets data-motion before the first paint.
+   ========================================================================== */
+@view-transition {
+    navigation: auto;
+}
+
+.sidebar {
+    view-transition-name: sidebar;
+}
+
+main {
+    view-transition-name: page-main;
+}
+
+/* The browser blends old + new snapshots together ("plus-lighter"). For parts
+   that don't fade, that would brighten them, so the old snapshot is hidden
+   and the new one is shown as-is. */
+::view-transition-old(root),
+::view-transition-old(sidebar) {
+    display: none;
+}
+
+::view-transition-new(root),
+::view-transition-group(sidebar),
+::view-transition-new(sidebar) {
+    animation: none;
+}
+
+/* Main is a different height on every page; jump straight to the new box
+   instead of stretching between the two. */
+::view-transition-group(page-main) {
+    animation: none;
+}
+
+::view-transition-old(page-main) {
+    animation: vt-main-out 0.16s ease-in both;
+}
+
+::view-transition-new(page-main) {
+    animation: vt-main-in 0.3s var(--ease-out) 0.06s both;
+}
+
+@keyframes vt-main-out {
+    to { opacity: 0; transform: translateY(-8px); }
+}
+
+@keyframes vt-main-in {
+    from { opacity: 0; transform: translateY(14px); }
+}
+
+@keyframes vt-fade-out {
+    to { opacity: 0; }
+}
+
+@keyframes vt-fade-in {
+    from { opacity: 0; }
+}
+
+/* Reduced motion: no sliding, just a quick cross-fade. (The usual
+   html[data-motion="reduce"] * rule doesn't reach these pseudo-elements.) */
+html[data-motion="reduce"]::view-transition-old(page-main) {
+    animation: vt-fade-out 0.12s linear both;
+}
+
+html[data-motion="reduce"]::view-transition-new(page-main) {
+    animation: vt-fade-in 0.12s linear both;
+}
+
+/* ==========================================================================
+   Game card hover + keyboard focus
+   Cover zooms slightly, the dark overlay pulls back so more of the cover
+   shows, and the card gets a soft mint glow. :has(:focus-visible) means
+   "a control inside this card has keyboard focus", so keyboard users get
+   the same effect without it showing on every mouse click.
+   ========================================================================== */
+
+/* A registered property can be transitioned; a plain gradient can't. */
+@property --card-shade {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 62%;
+}
+
+#game-panels article.game-card {
+    transition: transform 0.15s ease-out, border-color 0.2s, box-shadow 0.25s;
+}
+
+.game-card .card-img,
+.game-card .card-fallback {
+    transition: transform 0.45s var(--ease-out);
+}
+
+.game-card .card-body {
+    background: linear-gradient(to top, var(--surface) var(--card-shade), transparent);
+    transition: --card-shade 0.3s var(--ease-out);
+}
+
+#game-panels article.game-card:is(:hover, :has(:focus-visible)) {
+    border-color: var(--mint);
+    box-shadow:
+        0 0 0 1px var(--mint),
+        0 0 28px -6px color-mix(in srgb, var(--mint) 55%, transparent);
+}
+
+.game-card:is(:hover, :has(:focus-visible)) .card-img,
+.game-card:is(:hover, :has(:focus-visible)) .card-fallback {
+    transform: scale(1.06);
+}
+
+.game-card:is(:hover, :has(:focus-visible)) .card-body {
+    --card-shade: 46%;
+}
+
+/* Reduced motion: no zoom and no lift, but the glow and overlay may still fade.
+   These selectors are more specific than the html[data-motion="reduce"] *
+   rule, so their !important transitions win over its "transition: none". */
+html[data-motion="reduce"] .game-card .card-img,
+html[data-motion="reduce"] .game-card .card-fallback,
+html[data-motion="reduce"] #game-panels article:hover {
+    transform: none;
+}
+
+html[data-motion="reduce"] #game-panels article.game-card {
+    transition: border-color 0.2s linear, box-shadow 0.25s linear !important;
+}
+
+html[data-motion="reduce"] .game-card .card-body {
+    transition: --card-shade 0.3s linear !important;
+}
+
+/* ==========================================================================
+   "Completed" celebration (shared.js celebrate())
+   A fixed layer the size of the card, laid over it. Clicks pass through.
+   ========================================================================== */
+.celebrate-layer {
+    position: fixed;
+    z-index: 90; /* above the page, below toasts (100) */
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+}
+
+.complete-stamp {
+    padding: 0.35rem 0.9rem;
+    border: 3px solid var(--done);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    color: var(--done);
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    box-shadow: 0 0 24px -4px color-mix(in srgb, var(--done) 50%, transparent);
+    transform: rotate(-12deg); /* the resting angle; the pop animates around it */
+}
+
+.confetti {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+}
+
+.confetti-circle {
+    border-radius: 50%;
+}
+
+.confetti-strip {
+    width: 4px;
+    height: 12px;
+    margin: -6px 0 0 -2px;
+    border-radius: 1px;
+}
+
+.confetti-accent   { background: var(--accent); }
+.confetti-progress { background: var(--progress); }
+.confetti-slate    { background: var(--slate); }
+.confetti-ink      { background: var(--ink); }
+
+/* ---------- Platforms: checkboxes in the Add/Edit dialog ----------
+   Each option reuses .choice (a 44px-tall tappable row with the box inside
+   its label), laid out two-up when there's room.                         */
+.platform-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+    gap: 0.4rem;
+}
+
+.field .platform-group .choice {
+    font-weight: 400; /* .field label is bold; these are options, not headings */
+}
+
+/* .game-dialog input styles text fields (44px tall, padded, bordered).
+   Undo that for the checkboxes; the whole .choice row is the 44px target. */
+.game-dialog .choice input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+/* No platform ticked: red borders AND the "⚠" message, so not colour alone. */
+.platform-group[data-invalid] .choice {
+    border: 2px solid var(--danger);
+}
+
+/* ---------- Platforms on cards ---------- */
+
+/* With the badge present, the platform list gets its own line so the
+   badges below it don't squeeze it into a tall, narrow column. */
+.card-meta:has(.platform-badge) .card-platform {
+    flex-basis: 100%;
+}
+
+.platform-badge {
+    padding: 0.1rem 0.6rem;
+    border: 1px dashed var(--accent); /* dashed: a shape cue, distinct from status badges */
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.platform-badge span {
+    margin-right: 0.15rem;
+}
+
+/* ==========================================================================
+   Game details (shared.js details dialog)
+   ========================================================================== */
+
+/* ---------- Card title: a real button that opens the details ---------- */
+.card-title {
+    margin: 0;
+}
+
+.card-title-btn {
+    display: block;
+    width: 100%;
+    min-height: 44px; /* touch target */
+    padding: 0.35rem 0;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.card-title-btn:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+/* The rest of the card opens the details too, so show it's clickable. */
+#game-panels article.game-card {
+    cursor: pointer;
+}
+
+#game-panels article.game-card select {
+    cursor: default;
+}
+
+/* ---------- The dialog ---------- */
+.details-dialog {
+    width: min(42rem, calc(100vw - 1.5rem));
+    max-height: calc(100dvh - 1.5rem);
+    padding: 0; /* a click on the <dialog> itself then means "backdrop" */
+    overflow-y: auto; /* scrolls inside on small screens */
+    overscroll-behavior: contain;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--slate);
+    border-radius: var(--radius-lg);
+}
+
+/* Solid fallback first: browsers without backdrop-filter get a plain dim layer
+   (strong enough that the page behind doesn't compete with the dialog). */
+.details-dialog::backdrop {
+    background: color-mix(in srgb, var(--night) 90%, transparent);
+}
+
+@supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
+    .details-dialog::backdrop {
+        -webkit-backdrop-filter: blur(8px);
+        backdrop-filter: blur(8px);
+        background: color-mix(in srgb, var(--night) 55%, transparent);
+    }
+}
+
+.details-inner {
+    display: grid;
+    gap: 1.25rem;
+    padding: 1.25rem;
+}
+
+.details-hero {
+    display: grid;
+    gap: 1rem;
+    justify-items: start;
+}
+
+.details-cover {
+    position: relative;
+    width: min(11rem, 55%);
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+}
+
+.details-cover .card-fallback {
+    font-size: 2.5rem;
+}
+
+.details-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.details-head {
+    display: grid;
+    gap: 0.5rem;
+    align-content: start;
+}
+
+.details-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(1.4rem, 5vw, 1.9rem);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+/* Focus is placed on the title only so screen readers start there; it isn't a control. */
+.details-title:focus {
+    outline: none;
+}
+
+.details-platforms {
+    margin: 0;
+    color: var(--muted);
+}
+
+.details-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.details-fav {
+    padding: 0.1rem 0.6rem;
+    border: 1px solid var(--progress);
+    border-radius: 999px;
+    background: var(--surface);
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.details-body {
+    display: grid;
+    gap: 1rem;
+}
+
+.details-facts {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0;
+}
+
+.details-fact {
+    display: grid;
+    gap: 0.1rem;
+}
+
+.details-fact dt {
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.details-fact dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.details-summary h3 {
+    margin: 0 0 0.35rem;
+    font-size: 1.05rem;
+}
+
+.details-summary-text {
+    margin: 0;
+    max-width: 65ch;
+    white-space: pre-line; /* keeps the paragraph breaks from IGDB */
+}
+
+/* Loading placeholder: grey bars with a light band moving across them. */
+.details-shimmer {
+    display: grid;
+    gap: 0.6rem;
+}
+
+.shimmer-line {
+    display: block;
+    height: 0.9rem;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--raised) 0%, var(--line) 50%, var(--raised) 100%);
+    background-size: 200% 100%;
+}
+
+/* Lookup failed: a short message + Retry, in the dialog (no toast). */
+.details-notice {
+    display: grid;
+    gap: 0.6rem;
+    justify-items: start;
+    padding: 0.75rem 1rem;
+    border-left: 3px solid var(--slate);
+    border-radius: var(--radius-sm);
+    background: var(--raised);
+}
+
+.details-message {
+    margin: 0;
+}
+
+.details-match {
+    display: grid;
+    gap: 0.6rem;
+    justify-items: start;
+}
+
+.details-match .cover-results {
+    justify-self: stretch;
+}
+
+.details-credit {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.details-credit a {
+    color: var(--ink);
+    text-underline-offset: 3px;
+}
+
+.details-dialog .dialog-actions {
+    margin: 0;
+}
+
+@media (min-width: 560px) {
+    .details-inner {
+        padding: 1.75rem;
+    }
+
+    .details-hero {
+        grid-template-columns: 11rem minmax(0, 1fr);
+        align-items: start;
+    }
+
+    .details-cover {
+        width: 100%;
+    }
+
+    .details-facts {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem 1.5rem;
+    }
 }

@@ -5,7 +5,30 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>About · OmniPlay</title>
+    <link rel="icon" href="favicon.ico" sizes="48x48">
+    <link rel="icon" href="styles/images/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="apple-touch-icon" href="styles/images/apple-touch-icon.png">
     <link href="main.css" rel="stylesheet">
+    <!-- Sets light/dark mode and reduced motion before the page paints, so there is no flash
+         of the wrong theme and the page-to-page transition already knows to use fades only.
+         shared.js owns both settings after this (see "MOTION" and "COLOUR THEME" there). -->
+    <script>
+        (function () {
+            var root = document.documentElement;
+            var theme = null, motion = null;
+            try {
+                theme = localStorage.getItem('omniplay.theme.v1');
+                motion = localStorage.getItem('omniplay.motion.v1');
+            } catch (e) { /* storage blocked: fall back to the device settings */ }
+            if (theme !== 'light' && theme !== 'dark') {
+                theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+            }
+            var reduce = motion === 'reduce' ||
+                (motion !== 'full' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            root.dataset.theme = theme;
+            root.dataset.motion = reduce ? 'reduce' : 'full';
+        })();
+    </script>
     <!-- shared.js first, then this page's script. Both deferred, so they run in order after the HTML is parsed. -->
     <script src="shared.js" defer></script>
     <script src="about.js" defer></script>
@@ -59,7 +82,7 @@
             <section class="panel" aria-labelledby="features-heading" data-enter>
                 <h2 id="features-heading">What you can do</h2>
                 <ul class="about-list">
-                    <li>Add games for PC, PlayStation, Xbox, Switch, Mobile or any other platform.</li>
+                    <li>Add games for PC, PlayStation, Xbox, Switch, Mobile or any other platform, including games you own on more than one.</li>
                     <li>Mark each game as Backlog, In Progress or Completed, and star your favorites.</li>
                     <li>Search and filter your library, and see your progress on the Progress page.</li>
                     <li>Fill in cover art automatically from RAWG with your own free API key.</li>
@@ -83,8 +106,9 @@
 
             <section class="panel" aria-labelledby="credits-heading" data-enter>
                 <h2 id="credits-heading">Credits</h2>
-                <p class="panel-note">Built by Dylan Davis for WDD 131 with plain HTML, CSS and JavaScript. Game cover art and
-                    details come from <a href="https://rawg.io/">RAWG</a>.</p>
+                <p class="panel-note">Built by Dylan Davis for WDD 131 with plain HTML, CSS and JavaScript. Game details (release
+                    dates, developers, genres and descriptions) come from <a href="https://www.igdb.com">IGDB.com</a>. Cover
+                    art can also come from <a href="https://rawg.io/">RAWG</a> when you add a RAWG key in Settings.</p>
             </section>
         </div>
     </main>
@@ -92,8 +116,8 @@
     <footer>
         <p>Dylan Davis; 2026 OmniPlay. All rights reserved.</p>
         <p><a href="about.html" aria-current="page">About OmniPlay</a></p>
-        <!-- RAWG requires a visible link back wherever its data is shown. -->
-        <p class="attribution"><a href="https://rawg.io/">Cover art from RAWG</a></p>
+        <!-- IGDB asks for a visible credit wherever its game data is shown. -->
+        <p class="attribution"><a href="https://www.igdb.com">Game data from IGDB.com</a></p>
     </footer>
 
     <div id="live-region" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>

@@ -5,7 +5,30 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Favorites · OmniPlay</title>
+    <link rel="icon" href="favicon.ico" sizes="48x48">
+    <link rel="icon" href="styles/images/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="apple-touch-icon" href="styles/images/apple-touch-icon.png">
     <link href="main.css" rel="stylesheet">
+    <!-- Sets light/dark mode and reduced motion before the page paints, so there is no flash
+         of the wrong theme and the page-to-page transition already knows to use fades only.
+         shared.js owns both settings after this (see "MOTION" and "COLOUR THEME" there). -->
+    <script>
+        (function () {
+            var root = document.documentElement;
+            var theme = null, motion = null;
+            try {
+                theme = localStorage.getItem('omniplay.theme.v1');
+                motion = localStorage.getItem('omniplay.motion.v1');
+            } catch (e) { /* storage blocked: fall back to the device settings */ }
+            if (theme !== 'light' && theme !== 'dark') {
+                theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+            }
+            var reduce = motion === 'reduce' ||
+                (motion !== 'full' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            root.dataset.theme = theme;
+            root.dataset.motion = reduce ? 'reduce' : 'full';
+        })();
+    </script>
     <!-- shared.js first, then this page's script. Both deferred, so they run in order after the HTML is parsed. -->
     <script src="shared.js" defer></script>
     <script src="favorites.js" defer></script>
@@ -55,12 +78,77 @@
     <footer>
         <p>Dylan Davis; 2026 OmniPlay. All rights reserved.</p>
         <p><a href="about.html">About OmniPlay</a></p>
-        <!-- RAWG requires a visible link back wherever its data is shown. -->
-        <p class="attribution"><a href="https://rawg.io/">Cover art from RAWG</a></p>
+        <!-- IGDB asks for a visible credit wherever its game data is shown. -->
+        <p class="attribution"><a href="https://www.igdb.com">Game data from IGDB.com</a></p>
     </footer>
 
     <div id="live-region" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
     <div id="toast-region" class="toast-region"></div>
+
+    <!-- Edit game dialog (native <dialog>, opened with showModal()). Here it is reached from the game details dialog's Edit button. shared.js switches the heading for Edit. -->
+    <dialog id="game-dialog" class="game-dialog" aria-labelledby="game-dialog-title">
+        <form id="game-form" novalidate>
+            <h2 id="game-dialog-title">Add a game</h2>
+
+            <div class="field">
+                <label for="game-title">Title <span class="req">(required)</span></label>
+                <input type="text" id="game-title" name="title" maxlength="80" autocomplete="off" required
+                    aria-describedby="game-title-error">
+                <p class="field-error" id="game-title-error" data-error-for="title" hidden></p>
+            </div>
+
+            <!-- Checkboxes: a game can be on several platforms. PC is ticked by default;
+                 shared.js shows an error if none are ticked. -->
+            <div class="field">
+                <fieldset class="choice-group platform-group" id="game-platforms" aria-describedby="game-platforms-error">
+                    <legend>Platforms <span class="req">(choose at least one)</span></legend>
+                    <div class="platform-options">
+                        <label class="choice"><input type="checkbox" name="platforms" value="PC" checked> PC</label>
+                        <label class="choice"><input type="checkbox" name="platforms" value="PlayStation"> PlayStation</label>
+                        <label class="choice"><input type="checkbox" name="platforms" value="Xbox"> Xbox</label>
+                        <label class="choice"><input type="checkbox" name="platforms" value="Switch"> Switch</label>
+                        <label class="choice"><input type="checkbox" name="platforms" value="Mobile"> Mobile</label>
+                        <label class="choice"><input type="checkbox" name="platforms" value="Other"> Other</label>
+                    </div>
+                    <p class="field-error" id="game-platforms-error" data-error-for="platforms" hidden></p>
+                </fieldset>
+            </div>
+
+            <div class="field">
+                <label for="game-status">Status</label>
+                <select id="game-status" name="status" aria-describedby="game-status-error">
+                    <option value="backlog">Backlog</option>
+                    <option value="in-progress">In Progress</option>
+                    <option value="completed">Completed</option>
+                </select>
+                <p class="field-error" id="game-status-error" data-error-for="status" hidden></p>
+            </div>
+
+            <div class="field">
+                <label for="game-cover">Cover image link <span class="opt">(optional)</span></label>
+                <input type="url" id="game-cover" name="cover" inputmode="url" autocomplete="off"
+                    placeholder="https://example.com/cover.jpg" aria-describedby="game-cover-error">
+                <p class="field-error" id="game-cover-error" data-error-for="cover" hidden></p>
+
+                <!-- RAWG: "Find cover" shows when a key is saved; the hint shows when there is none. -->
+                <div class="cover-tools">
+                    <button type="button" class="btn btn-secondary" id="find-cover-btn" aria-controls="cover-results" hidden>Find cover</button>
+                    <p class="cover-hint" id="cover-hint">Leave this blank to use the initials tile. To fill in covers automatically,
+                        <a href="settings.html">add a free RAWG key in Settings</a>.</p>
+                </div>
+                <p class="cover-status" id="cover-status" hidden></p>
+                <fieldset class="cover-results" id="cover-results" hidden>
+                    <legend>Choose the right game</legend>
+                    <div class="cover-result-list" id="cover-result-list"></div>
+                </fieldset>
+            </div>
+
+            <div class="dialog-actions">
+                <button type="button" class="btn btn-secondary" id="game-cancel">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save game</button>
+            </div>
+        </form>
+    </dialog>
 
 </body>
 

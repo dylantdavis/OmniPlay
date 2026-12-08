@@ -13,11 +13,13 @@ Front-end-only game-library dashboard. Vanilla HTML, CSS and JavaScript: no fram
 - Reuse what `shared.js` already provides. Don't duplicate it in page scripts.
 
 ## Data
-- Games are stored in localStorage under `omniplay.games.v1` as an array of `{ id, title, platform, status, cover, rawgId, favorite, addedAt }`.
-- Platforms: PC, PlayStation, Xbox, Switch, Mobile, Cross Platform, Other.
+- Games are stored in localStorage under `omniplay.games.v1` as an array of `{ id, title, platforms, status, cover, rawgId, favorite, addedAt, igdbId, releaseDate, developers, publishers, genres, summary }`.
+- The IGDB fields come from the OmniPlay Cloudflare Worker (`https://omniplay-igdb.dav20034.workers.dev/?search=TITLE`) when a game's details dialog is first opened. Defaults: `igdbId` null, `releaseDate` "" (YYYY, YYYY-MM or YYYY-MM-DD), name lists `[]`, `summary` "" (max 2000 characters). Use `OmniPlay.igdb`; never call IGDB directly.
+- `platforms` is an array with at least one of: PC, PlayStation, Xbox, Switch, Mobile, Other (kept in that order). A game with 2 or more is cross-platform. Old saves and exports with a single `platform` are migrated to a one-item array; the retired "Cross Platform" value becomes `["Other"]`.
+- Platform filters match when ANY of a game's platforms matches. Use the helpers in `shared.js` (`onPlatform`, `platformMatches`, `platformText`, `platformWords`, `isCrossPlatform`).
 - Statuses: `backlog`, `in-progress`, `completed`.
 - All loading goes through `sanitizeGame()` in `shared.js`. A new field gets a safe default there, so old saves migrate without losing anything.
-- Other keys: `omniplay.rail.v1`, `omniplay.motion.v1`, `omniplay.view.v1`, `omniplay.rawgKey.v1`, `omniplay.rawgCache.v1`, `omniplay.seedCovers.v1`.
+- Other keys: `omniplay.rail.v1`, `omniplay.motion.v1`, `omniplay.theme.v1`, `omniplay.view.v1`, `omniplay.rawgKey.v1`, `omniplay.rawgCache.v1`, `omniplay.igdbCache.v1`, `omniplay.seedCovers.v1`.
 - Cross-tab sync uses the `storage` event. Pages listen with `OmniPlay.on('games', …)` and re-render.
 
 ## Coding rules

@@ -1,13 +1,14 @@
 /* ==========================================================================
    OmniPlay — dashboard.js  (index.html)
-   Stats, quick status filter, platform filter, search and the game grid.
+   Stats, the "What should I play?" picker, quick status filter, platform
+   filter, search and the game grid.
    Needs shared.js loaded first.
    ========================================================================== */
 (() => {
   'use strict';
   const OP = window.OmniPlay;
   if (!OP) return;
-  const { h, data, PLATFORMS } = OP;
+  const { h, data, PLATFORMS, STATUS_INFO } = OP;
 
   const FILTER_LABELS = { 'all': 'All', 'in-progress': 'In Progress', 'completed': 'Completed' };
   const CARD_ACTIONS = ['favorite', 'edit', 'delete'];
@@ -20,6 +21,13 @@
     query: '',
     firstRender: true,
     wasEmpty: false,
+    // "What should I play?" picker.
+    //   phase: idle     -> nothing shown yet
+    //          shuffling -> titles are flicking past (the animation owns the title text)
+    //          picked   -> a game is chosen; Start playing / Pick again are offered
+    //          started  -> the pick was moved to In Progress
+    //          empty    -> no Backlog games to pick from
+    picker: { phase: 'idle', id: null, lastId: null },
   };
 
   const els = {};
@@ -34,6 +42,9 @@
     els.filterButtons = els.filterGroup ? [...els.filterGroup.querySelectorAll('button[data-filter]')] : [];
     els.panels = document.querySelector('#game-panels');
     els.summary = document.querySelector('#library-summary');
+    els.pickerBtn = document.querySelector('#picker-btn');
+    els.pickerNote = document.querySelector('#picker-note');
+    els.pickerResult = document.querySelector('#picker-result');
     counters.total = OP.createCounter(document.querySelector('#total-games p'));
     counters.progress = OP.createCounter(document.querySelector('#in-progress p'));
     counters.done = OP.createCounter(document.querySelector('#total-completed p'));
@@ -45,8 +56,8 @@
     const q = state.query.trim().toLowerCase();
     return state.games.filter((g) =>
       (state.filter === 'all' || g.status === state.filter) &&
-      (state.platform === 'all' || g.platform === state.platform) &&
-      (!q || g.title.toLowerCase().includes(q) || g.platform.toLowerCase().includes(q)));
+      OP.onPlatform(g, state.platform) && // ANY of the game's platforms can match
+      (!q || g.title.toLowerCase().includes(q) || OP.platformMatches(g, q)));
   }
 
   function buildEmpty() {
@@ -76,6 +87,7 @@
     OP.setCounter(counters.progress, OP.countByStatus('in-progress'));
     OP.setCounter(counters.done, OP.countByStatus('completed'));
     if (els.summary) els.summary.textContent = librarySummary();
+    renderPicker();
 
     const total = state.games.length;
     const summary = list.length
@@ -88,6 +100,188 @@
     }
     state.wasEmpty = list.length === 0;
     state.firstRender = false;
+  }
+
+  /* ---------- "What should I play?" picker ----------
+     The result box is built ONCE and then only updated. If it were rebuilt on
+     every pick, the "Pick again" button would be replaced and keyboard focus
+     would fall back to the top of the page.                                 */
+  const SHUFFLE_STEPS = 12;
+
+  const backlogGames = () => state.games.filter((g) => g.status === 'backlog');
+
+  function buildPicker() {
+    if (!els.pickerResult) return;
+    els.pickTitle = h('h3', { class: 'picker-title' });
+    els.pickMeta = h('p', { class: 'picker-meta' });
+    els.pickMessage = h('p', { class: 'picker-message' });
+    els.pickStart = h('button', { type: 'button', class: 'btn btn-primary', dataset: { pick: 'start' }, text: 'Start playing' });
+    els.pickAgain = h('button', { type: 'button', class: 'btn btn-secondary', dataset: { pick: 'again' }, text: 'Pick again' });
+    els.pickAdd = h('button', { type: 'button', class: 'btn btn-primary', dataset: { pick: 'add' }, text: 'Add a game' });
+    els.pickActions = h('div', { class: 'picker-actions' }, els.pickStart, els.pickAgain, els.pickAdd);
+    els.pickerResult.append(els.pickTitle, els.pickMeta, els.pickMessage, els.pickActions);
+  }
+
+  /** Mirror state.picker into the result box. Called from render(). */
+  function renderPicker() {
+    if (!els.pickerResult || !els.pickTitle) return;
+    const picker = state.picker;
+    const backlog = backlogGames();
+
+    if (els.pickerNote) {
+      els.pickerNote.textContent = backlog.length > 1
+        ? `OmniPlay will pick one of your ${backlog.length} Backlog games at random.`
+        : backlog.length === 1
+          ? 'You have 1 Backlog game, so OmniPlay will suggest that one.'
+          : 'OmniPlay picks a random game from your Backlog when you have one.';
+    }
+
+    // While shuffling, the animation is changing the title, so leave it alone.
+    if (picker.phase === 'shuffling') return;
+
+    // The library changed under us (another tab, a delete, an edit): drop a
+    // stale pick, and leave the "empty" message once there is something to pick.
+    const game = picker.id ? data.find(picker.id) : null;
+    if (picker.phase === 'picked' && (!game || game.status !== 'backlog')) picker.phase = 'idle';
+    if (picker.phase === 'started' && !game) picker.phase = 'idle';
+    if (picker.phase === 'empty' && backlog.length) picker.phase = 'idle';
+
+    const phase = picker.phase;
+    els.pickerResult.hidden = phase === 'idle';
+    els.pickerResult.dataset.phase = phase;
+    els.pickerResult.removeAttribute('aria-busy');
+    setBusy(false);
+
+    if (phase === 'picked' || phase === 'started') {
+      els.pickTitle.textContent = game.title;
+      const status = STATUS_INFO[game.status];
+      els.pickMeta.textContent = `${OP.platformText(game)} · ${status.icon} ${status.label}`;
+      els.pickMessage.textContent = phase === 'started' ? `Have fun! ${game.title} is now In Progress.` : '';
+    } else if (phase === 'empty') {
+      els.pickTitle.textContent = 'Your Backlog is empty';
+      els.pickMeta.textContent = '';
+      els.pickMessage.textContent = emptyMessage();
+    }
+    els.pickMeta.hidden = !els.pickMeta.textContent;
+    els.pickMessage.hidden = !els.pickMessage.textContent;
+    els.pickStart.hidden = phase !== 'picked';
+    els.pickAgain.hidden = phase !== 'picked';
+    els.pickAdd.hidden = phase !== 'empty';
+  }
+
+  function emptyMessage() {
+    return state.games.length
+      ? "Nice work, everything is already in progress or finished! Add a new game and I'll pick from it next time."
+      : "Your library is empty. Add a game and I'll pick one for you.";
+  }
+
+  /**
+   * aria-disabled (not disabled) keeps the button focusable while it is busy,
+   * so a keyboard user's focus doesn't get thrown back to the page.
+   */
+  function setBusy(busy) {
+    [els.pickerBtn, els.pickAgain, els.pickStart].forEach((btn) => {
+      if (!btn) return;
+      if (busy) btn.setAttribute('aria-disabled', 'true');
+      else btn.removeAttribute('aria-disabled');
+    });
+  }
+
+  /** Random Backlog game, avoiding the last pick when there is another choice. */
+  function chooseGame(backlog) {
+    const pool = backlog.length > 1 ? backlog.filter((g) => g.id !== state.picker.lastId) : backlog;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  /**
+   * The "slot machine" effect: show a different Backlog title on each tick,
+   * sliding it in from above. Ticks start fast and slow down, like a wheel
+   * running out of spin. Each tick waits for OmniPlay.animate() to finish.
+   * The ticks are movement only, so with reduced motion we skip them and just
+   * reveal the pick (animate() would skip pure movement anyway).
+   */
+  async function shuffleThrough(titles) {
+    if (OP.motion.isReduced() || titles.length < 2) return;
+    let previous = '';
+    for (let i = 0; i < SHUFFLE_STEPS; i += 1) {
+      let next = titles[Math.floor(Math.random() * titles.length)];
+      if (next === previous) next = titles[(titles.indexOf(next) + 1) % titles.length];
+      previous = next;
+      els.pickTitle.textContent = next;
+      const progress = i / (SHUFFLE_STEPS - 1);   // 0 -> 1
+      const duration = 45 + 130 * progress * progress; // 45ms -> 175ms, slowing down
+      await OP.animate(els.pickTitle, [
+        { transform: 'translateY(-0.5em)' },
+        { transform: 'none' },
+      ], { duration, easing: 'ease-out' });
+    }
+  }
+
+  async function pickGame() {
+    const picker = state.picker;
+    if (picker.phase === 'shuffling') return; // ignore rapid repeat clicks
+    const backlog = backlogGames();
+
+    if (!backlog.length) {
+      picker.phase = 'empty';
+      picker.id = null;
+      renderPicker();
+      OP.announce(`Your Backlog is empty. ${emptyMessage()}`);
+      return;
+    }
+
+    picker.phase = 'shuffling';
+    els.pickerResult.hidden = false;
+    els.pickerResult.dataset.phase = 'shuffling';
+    els.pickerResult.setAttribute('aria-busy', 'true'); // screen readers wait for the final title
+    els.pickMeta.hidden = true;
+    els.pickMessage.hidden = true;
+    els.pickAdd.hidden = true;
+    setBusy(true);
+
+    await shuffleThrough(backlog.map((g) => g.title));
+
+    // The library may have changed during the shuffle, so choose from it as it is NOW.
+    const game = chooseGame(backlogGames());
+    picker.phase = game ? 'picked' : 'empty';
+    picker.id = game ? game.id : null;
+    picker.lastId = picker.id;
+    renderPicker();
+
+    // The final reveal: a small pop (a plain fade with reduced motion).
+    OP.animate(els.pickerResult, [
+      { opacity: 0, transform: 'scale(0.97)' },
+      { opacity: 1, transform: 'none' },
+    ], { duration: 260 });
+
+    OP.announce(game
+      ? `How about ${game.title}, on ${OP.platformWords(game)}? Choose Start playing or Pick again.`
+      : `Your Backlog is empty. ${emptyMessage()}`);
+  }
+
+  function startPlaying() {
+    const picker = state.picker;
+    if (picker.phase !== 'picked') return; // a second click after it already started
+    // setStatus() announces "<title> marked In Progress…" itself, so no extra announce here.
+    if (!OP.actions.setStatus(picker.id, 'in-progress')) return;
+    picker.phase = 'started';
+    render();
+    // The Start / Pick again buttons just disappeared, so give focus a sensible home.
+    if (els.pickerBtn) els.pickerBtn.focus({ preventScroll: true });
+  }
+
+  function setupPicker() {
+    if (!els.pickerBtn || !els.pickerResult) return;
+    buildPicker();
+    els.pickerBtn.addEventListener('click', pickGame);
+    // One listener for the result's buttons (event delegation).
+    els.pickActions.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-pick]');
+      if (!btn || btn.getAttribute('aria-disabled') === 'true') return;
+      if (btn.dataset.pick === 'start') startPlaying();
+      else if (btn.dataset.pick === 'again') pickGame();
+      else if (btn.dataset.pick === 'add') OP.gameDialog.openAdd(btn);
+    });
   }
 
   /* ---------- Filters + search ---------- */
@@ -189,6 +383,7 @@
     OP.safe('search', setupSearch);
     OP.safe('dialog', setupDialog);
     OP.safe('grid', setupGrid);
+    OP.safe('picker', setupPicker);
     render();
     OP.runEntrance([els.filterRow]);
     // Another tab changed the data, or a cover arrived in the background.
