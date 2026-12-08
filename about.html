@@ -57,6 +57,7 @@
                 <li><a href="favorites.html">Favorites</a></li>
                 <li><a href="progress.html">Progress</a></li>
                 <li><a href="settings.html">Settings</a></li>
+                <li><a href="about.html" aria-current="page">About</a></li>
             </ul>
         </nav>
 
@@ -83,9 +84,9 @@
                 <h2 id="features-heading">What you can do</h2>
                 <ul class="about-list">
                     <li>Add games for PC, PlayStation, Xbox, Switch, Mobile or any other platform, including games you own on more than one.</li>
-                    <li>Mark each game as Backlog, In Progress or Completed, and star your favorites.</li>
+                    <li>Mark each game as Backlog, In Progress, Ongoing (for games with no ending) or Completed, and star your favorites.</li>
                     <li>Search and filter your library, and see your progress on the Progress page.</li>
-                    <li>Fill in cover art automatically from RAWG with your own free API key.</li>
+                    <li>Fill in cover art and game details automatically from IGDB.</li>
                     <li>Export your library to a file, and import it again in another browser.</li>
                 </ul>
             </section>
@@ -93,7 +94,7 @@
             <section class="panel" aria-labelledby="privacy-heading" data-enter>
                 <h2 id="privacy-heading">Your data</h2>
                 <p class="panel-note">Everything is saved in this browser only. There's no account and no server. When OmniPlay looks
-                    up cover art, only the game's title and your API key are sent to RAWG. You can manage all of this in
+                    up cover art or details, only the game's title is sent to IGDB, through OmniPlay's own server. You can manage all of this in
                     <a href="settings.html">Settings</a>.</p>
             </section>
 
@@ -106,16 +107,14 @@
 
             <section class="panel" aria-labelledby="credits-heading" data-enter>
                 <h2 id="credits-heading">Credits</h2>
-                <p class="panel-note">Built by Dylan Davis for WDD 131 with plain HTML, CSS and JavaScript. Game details (release
-                    dates, developers, genres and descriptions) come from <a href="https://www.igdb.com">IGDB.com</a>. Cover
-                    art can also come from <a href="https://rawg.io/">RAWG</a> when you add a RAWG key in Settings.</p>
+                <p class="panel-note">Built by Dylan Davis for WDD 131 with plain HTML, CSS and JavaScript. Cover art and game
+                    details (release dates, developers, genres and descriptions) come from <a href="https://www.igdb.com">IGDB.com</a>.</p>
             </section>
         </div>
     </main>
 
     <footer>
         <p>Dylan Davis; 2026 OmniPlay. All rights reserved.</p>
-        <p><a href="about.html" aria-current="page">About OmniPlay</a></p>
         <!-- IGDB asks for a visible credit wherever its game data is shown. -->
         <p class="attribution"><a href="https://www.igdb.com">Game data from IGDB.com</a></p>
     </footer>

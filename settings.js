@@ -1,6 +1,6 @@
 /* ==========================================================================
    OmniPlay — settings.js  (settings.html)
-   RAWG key, desktop sidebar, colour theme, motion override, and data tools (export, import,
+   Cover art lookups, desktop sidebar, colour theme, motion override, and data tools (export, import,
    clear covers, reset). Every change confirms with a toast, which is also
    spoken through the live region. Needs shared.js.
    ========================================================================== */
@@ -8,30 +8,24 @@
   'use strict';
   const OP = window.OmniPlay;
   if (!OP) return;
-  const { h, data, rawg, storage, KEYS } = OP;
+  const { h, data, igdb, storage, KEYS } = OP;
 
   const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
   const MAX_IMPORT_GAMES = 5000;
   const MOTION_LABELS = { system: 'System default', reduce: 'Always reduce', full: 'Never reduce' };
   const THEME_LABELS = { system: 'System default', light: 'Light mode', dark: 'Dark mode' };
 
+  const FILL_LABEL = 'Find missing covers and details';
+
   const state = {
-    savingKey: false,
     importing: false,
-    keyVisible: false,
   };
 
   const els = {};
 
   function connect() {
-    els.keyForm = document.querySelector('#rawg-form');
-    els.keyInput = document.querySelector('#rawg-key');
-    els.keyToggle = document.querySelector('#rawg-key-toggle');
-    els.keyClear = document.querySelector('#rawg-key-clear');
-    els.keySave = els.keyForm ? els.keyForm.querySelector('button[type="submit"]') : null;
-    els.keyStatus = document.querySelector('#rawg-key-status');
-    els.keyError = document.querySelector('#rawg-key-error');
-    els.fetchMissing = document.querySelector('#rawg-fetch-missing');
+    els.fillBtn = document.querySelector('#fill-missing-btn');
+    els.fillStatus = document.querySelector('#fill-missing-status');
     els.railRadios = [...document.querySelectorAll('input[name="rail"]')];
     els.motionRadios = [...document.querySelectorAll('input[name="motion"]')];
     els.motionSystem = document.querySelector('#motion-system-note');
@@ -51,128 +45,38 @@
   }
 
   /* ======================================================================
-     RAWG KEY
+     COVER ART + GAME DETAILS (from IGDB, no key needed)
      ====================================================================== */
-  function setKeyError(message) {
-    if (!els.keyInput || !els.keyError) return;
-    els.keyError.textContent = message || '';
-    els.keyError.hidden = !message;
-    if (message) els.keyInput.setAttribute('aria-invalid', 'true');
-    else els.keyInput.removeAttribute('aria-invalid');
+  /** "3 games are missing a cover or details." Kept up to date as games change. */
+  function renderFillStatus() {
+    if (!els.fillStatus) return;
+    const missing = data.all().filter(igdb.needsLookup).length;
+    els.fillStatus.textContent = missing
+      ? `${OP.plural(missing, 'game is', 'games are')} missing a cover or details.`
+      : 'Every game has its cover and details.';
   }
 
-  function renderKeyStatus() {
-    const has = rawg.hasKey();
-    if (els.keyStatus) {
-      els.keyStatus.textContent = has
-        ? 'A key is saved in this browser. Covers are looked up automatically.'
-        : 'No key saved. OmniPlay works without one: use cover links or the initials tiles.';
-    }
-    if (els.keyClear) els.keyClear.hidden = !has;
-    if (els.fetchMissing) els.fetchMissing.hidden = !has;
-  }
-
-  function setKeyVisible(visible) {
-    state.keyVisible = visible;
-    els.keyInput.type = visible ? 'text' : 'password';
-    els.keyToggle.textContent = visible ? 'Hide key' : 'Show key';
-    els.keyToggle.setAttribute('aria-pressed', String(visible));
-  }
-
-  async function onKeySubmit(e) {
-    e.preventDefault();
-    if (state.savingKey) return; // rapid repeated clicks
-    const value = els.keyInput.value.trim();
-    if (!value) {
-      setKeyError('Paste your RAWG API key first. To remove a saved key, use Clear key.');
-      els.keyInput.focus();
-      return;
-    }
-    if (!rawg.looksLikeKey(value)) {
-      setKeyError("That doesn't look like a RAWG key. Keys are a long run of letters and numbers with no spaces.");
-      els.keyInput.focus();
-      return;
-    }
-    setKeyError('');
-    state.savingKey = true;
-    els.keySave.setAttribute('aria-disabled', 'true');
-    els.keySave.textContent = 'Checking…';
-    OP.announce('Checking your key with RAWG…');
-
-    // One real request tells us if RAWG accepts the key before we store it.
-    const check = await rawg.testKey(value);
-
-    state.savingKey = false;
-    els.keySave.removeAttribute('aria-disabled');
-    els.keySave.textContent = 'Save key';
-
-    if (!check.ok && check.error === 'auth') {
-      setKeyError("RAWG didn't accept this key. Check that you copied the whole key from your RAWG account.");
-      els.keyInput.focus();
-      OP.announce("RAWG didn't accept this key");
-      return;
-    }
-    if (!rawg.saveKey(value)) {
-      OP.showToast({ type: 'error', message: "Couldn't save the key. This browser is blocking or out of storage." });
-      return;
-    }
-    setKeyVisible(false);
-    renderKeyStatus();
-    const why = {
-      offline: 'You seem to be offline.',
-      rate: "RAWG's request limit has been reached.",
-      timeout: 'RAWG took too long to answer.',
-    }[check.error] || 'RAWG could not be reached.';
-    confirmChange(check.ok
-      ? 'RAWG key saved and working.'
-      : `RAWG key saved, but it couldn't be checked right now. ${why}`);
-    rawg.maybeFetchSeedCovers();
-  }
-
-  function onKeyClear() {
-    rawg.clearKey();
-    els.keyInput.value = '';
-    setKeyError('');
-    renderKeyStatus();
-    confirmChange('RAWG key removed. Covers you already have are kept.');
-    els.keyInput.focus();
-  }
-
-  async function onFetchMissing() {
-    if (rawg.isBatchRunning()) { OP.announce('Already looking for cover art'); return; }
-    const ids = data.all().filter((g) => !g.cover).map((g) => g.id);
-    if (!ids.length) { confirmChange('Every game already has a cover.'); return; }
-    els.fetchMissing.setAttribute('aria-disabled', 'true');
-    els.fetchMissing.textContent = 'Looking…';
-    const result = await rawg.fetchMissing(ids, { announceSummary: false });
-    els.fetchMissing.removeAttribute('aria-disabled');
-    els.fetchMissing.textContent = 'Find missing covers';
-    if (result.error) return; // rawg already showed one clear error toast
+  async function onFillMissing() {
+    if (igdb.isBatchRunning()) { OP.announce('Already looking for cover art'); return; } // rapid repeated clicks
+    const ids = data.all().filter(igdb.needsLookup).map((g) => g.id);
+    if (!ids.length) { confirmChange('Every game already has its cover and details.'); return; }
+    // aria-disabled (not disabled) so keyboard focus stays on the button.
+    els.fillBtn.setAttribute('aria-disabled', 'true');
+    els.fillBtn.textContent = 'Looking…';
+    const result = await igdb.fillMissing(ids, { announceSummary: false });
+    els.fillBtn.removeAttribute('aria-disabled');
+    els.fillBtn.textContent = FILL_LABEL;
+    renderFillStatus();
+    if (result.error) return; // igdb already showed one clear error toast
     confirmChange(result.found
       ? `Found cover art for ${result.found} of ${OP.plural(result.tried, 'game')}.`
-      : 'No new cover art found.');
+      : `Checked ${OP.plural(result.tried, 'game')}. No new cover art found.`);
   }
 
-  function setupKey() {
-    if (!els.keyForm || !els.keyInput) return;
-    els.keyInput.value = rawg.getKey();
-    setKeyVisible(false);
-    renderKeyStatus();
-    els.keyForm.addEventListener('submit', onKeySubmit);
-    els.keyInput.addEventListener('input', () => setKeyError(''));
-    if (els.keyToggle) {
-      els.keyToggle.addEventListener('click', () => {
-        setKeyVisible(!state.keyVisible);
-        OP.announce(state.keyVisible ? 'Key shown' : 'Key hidden');
-      });
-    }
-    if (els.keyClear) els.keyClear.addEventListener('click', onKeyClear);
-    if (els.fetchMissing) els.fetchMissing.addEventListener('click', onFetchMissing);
-    // Saved or cleared in another tab.
-    OP.on('rawgKey', () => {
-      renderKeyStatus();
-      if (document.activeElement !== els.keyInput) els.keyInput.value = rawg.getKey();
-    });
+  function setupCovers() {
+    if (!els.fillBtn) return;
+    els.fillBtn.addEventListener('click', onFillMissing);
+    renderFillStatus();
   }
 
   /* ======================================================================
@@ -339,21 +243,21 @@
   }
 
   function clearCovers() {
-    const before = data.all().filter((g) => g.rawgId).map((g) => ({ id: g.id, cover: g.cover, rawgId: g.rawgId }));
-    const cacheRaw = storage.get(KEYS.rawgCache);
+    // Only covers OmniPlay fetched (IGDB, or old RAWG ones). Links you pasted yourself stay.
+    const before = data.all().filter((g) => igdb.isFetchedCover(g.cover)).map((g) => ({ id: g.id, cover: g.cover }));
+    const cacheRaw = igdb.readCacheRaw();
     if (!before.length && !cacheRaw) {
-      confirmChange('There are no saved RAWG covers to clear.');
+      confirmChange('There are no fetched covers to clear.');
       return;
     }
-    // Only covers that came from RAWG; links you pasted yourself stay.
-    data.updateMany((g) => (g.rawgId ? { cover: '', rawgId: null } : null));
-    rawg.clearCache();
-    confirmChange(`Cleared ${OP.plural(before.length, 'saved cover')}. Your games are unchanged.`, {
+    data.updateMany((g) => (igdb.isFetchedCover(g.cover) ? { cover: '' } : null));
+    igdb.clearCache();
+    confirmChange(`Cleared ${OP.plural(before.length, 'fetched cover')}. Your games are unchanged.`, {
       actionLabel: 'Undo',
       onAction: () => {
-        const map = new Map(before.map((b) => [b.id, b]));
-        data.updateMany((g) => (map.has(g.id) && !g.cover ? { cover: map.get(g.id).cover, rawgId: map.get(g.id).rawgId } : null));
-        rawg.restoreCache(cacheRaw);
+        const map = new Map(before.map((b) => [b.id, b.cover]));
+        data.updateMany((g) => (map.has(g.id) && !g.cover ? { cover: map.get(g.id) } : null));
+        igdb.restoreCache(cacheRaw);
         confirmChange('Covers restored.');
       },
     });
@@ -380,7 +284,7 @@
         confirmChange('Reset undone. Your previous library is back.');
       },
     });
-    rawg.maybeFetchSeedCovers(); // usually instant: the titles are in the lookup cache
+    igdb.maybeAutoFill(); // usually instant: the titles are in the lookup cache
   }
 
   function setupData() {
@@ -392,11 +296,12 @@
 
   function init() {
     connect();
-    OP.safe('key', setupKey);
+    OP.safe('covers', setupCovers);
     OP.safe('preferences', setupPreferences);
     OP.safe('data tools', setupData);
     OP.runEntrance();
     OP.on('games', ({ reason }) => {
+      renderFillStatus(); // a cover may have arrived, or a game was added in another tab
       if (reason === 'sync') OP.announce('Your library was updated in another tab');
     });
   }

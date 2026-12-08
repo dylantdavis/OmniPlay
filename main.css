@@ -789,6 +789,15 @@ div.search-bar > button {
 
 .status-in-progress { border-color: var(--progress); }
 .status-completed { border-color: var(--done); border-width: 2px; }
+/* Ongoing: a filled badge, so its SHAPE differs from the outlined ones too.
+   --paper text on --forest is about 10:1, well past AA's 4.5:1. Neither token
+   changes in the light theme, so it stays readable there as well. The ∞ icon
+   and the word "Ongoing" carry the meaning; the colour is extra. */
+.status-ongoing {
+    background: var(--forest);
+    border-color: var(--slate);
+    color: var(--paper);
+}
 
 .card-delete {
     position: absolute;
@@ -1100,7 +1109,7 @@ div.search-bar > button {
 }
 
 /* ==========================================================================
-   OmniPlay — multi-page + RAWG additions
+   OmniPlay — multi-page + cover lookup additions
    APPEND this whole block to the very bottom of main.css.
    ALSO make the one deletion listed in NOTES.md ("Required edit to main.css"),
    or the "Never reduce motion" setting can't switch CSS transitions back on.
@@ -1213,7 +1222,7 @@ a.btn {
     display: none;
 }
 
-/* ---------- Footer: copyright + RAWG attribution ---------- */
+/* ---------- Footer: copyright + IGDB attribution ---------- */
 footer {
     display: grid;
     gap: 0.35rem;
@@ -1458,11 +1467,6 @@ footer a:hover {
     font-size: 0.9rem;
 }
 
-.cover-hint a {
-    color: var(--ink);
-    text-underline-offset: 3px;
-}
-
 .cover-status {
     padding: 0.5rem 0.75rem;
     border-left: 3px solid var(--slate);
@@ -1626,6 +1630,7 @@ footer a:hover {
 
 #completion-rate { border-left-color: var(--accent); }
 #backlog-count   { border-left-color: var(--muted); }
+#ongoing-count   { border-left-color: var(--slate); }
 
 @media (min-width: 640px) {
     #stats.stats-wide {
@@ -1633,9 +1638,10 @@ footer a:hover {
     }
 }
 
-@media (min-width: 1100px) {
+/* Six counters: 2 × 3 on phones, 3 × 2 on tablets, one row of 6 on wide screens. */
+@media (min-width: 1200px) {
     #stats.stats-wide {
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-columns: repeat(6, minmax(0, 1fr));
     }
 }
 
@@ -1802,6 +1808,13 @@ footer a:hover {
     grid-column: 1 / -1;
 }
 
+/* Ongoing rows show a badge where the button would be. On phones it sits
+   under the title, lined up with the text column. */
+.playing-badge {
+    grid-column: 2;
+    justify-self: start;
+}
+
 .playing-thumb {
     position: relative;
     width: 44px;
@@ -1850,7 +1863,8 @@ footer a:hover {
         grid-template-columns: 44px minmax(0, 1fr) auto;
     }
 
-    .playing-item .btn {
+    .playing-item .btn,
+    .playing-badge {
         grid-column: auto;
     }
 }
@@ -1858,31 +1872,6 @@ footer a:hover {
 /* ---------- Settings page ---------- */
 .settings-section .field {
     margin-bottom: 0.5rem;
-}
-
-.key-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.5rem;
-}
-
-.settings-section input[type="password"],
-.settings-section input[type="text"] {
-    min-height: 44px;
-    padding: 0 0.75rem;
-    background: var(--night);
-    color: var(--ink);
-    border: 1px solid var(--slate);
-    border-radius: var(--radius-sm);
-    font: inherit;
-    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-    letter-spacing: 0.02em;
-}
-
-@media (min-width: 520px) {
-    .key-row {
-        grid-template-columns: minmax(0, 1fr) auto;
-    }
 }
 
 .settings-actions {

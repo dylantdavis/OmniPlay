@@ -4,11 +4,20 @@
     "ignore": [
       "firebase.json",
       "**/.*",
+      ".git/**",
+      ".firebase/**",
+      "public/**",
       "**/node_modules/**",
       "CLAUDE.md",
       "NOTES.md",
       "main-css-additions.css",
       "*.zip"
+    ],
+    "headers": [
+      {
+        "source": "**/*.@(html|js|css)",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      }
     ]
   }
 }

@@ -6,20 +6,20 @@ Front-end-only game-library dashboard. Vanilla HTML, CSS and JavaScript: no fram
 - Pages: `index.html` (Dashboard), `library.html`, `favorites.html`, `progress.html`, `settings.html`
 - `shared.js` loads first on every page and exposes one frozen global, `window.OmniPlay`, holding:
   - storage wrappers, `animate()`, the announcer and toasts
-  - nav/drawer/rail, game data and the RAWG client
+  - nav/drawer/rail, game data and the IGDB client
   - cards and FLIP rendering, and the dialogs
 - Each page has one small script (`dashboard.js`, `library.js`, …), loaded after `shared.js`. Both scripts use `defer`.
 - `main.css` holds all styles. Design tokens live in `:root`.
 - Reuse what `shared.js` already provides. Don't duplicate it in page scripts.
 
 ## Data
-- Games are stored in localStorage under `omniplay.games.v1` as an array of `{ id, title, platforms, status, cover, rawgId, favorite, addedAt, igdbId, releaseDate, developers, publishers, genres, summary }`.
-- The IGDB fields come from the OmniPlay Cloudflare Worker (`https://omniplay-igdb.dav20034.workers.dev/?search=TITLE`) when a game's details dialog is first opened. Defaults: `igdbId` null, `releaseDate` "" (YYYY, YYYY-MM or YYYY-MM-DD), name lists `[]`, `summary` "" (max 2000 characters). Use `OmniPlay.igdb`; never call IGDB directly.
+- Games are stored in localStorage under `omniplay.games.v1` as an array of `{ id, title, platforms, status, cover, favorite, addedAt, igdbId, releaseDate, developers, publishers, genres, summary }`.
+- Cover art and every game detail come from IGDB, through the OmniPlay Cloudflare Worker (`https://omniplay-igdb.dav20034.workers.dev/?search=TITLE`). RAWG is retired: its old keys are deleted on start-up and leftover `media.rawg.io` covers are replaced by IGDB ones. Lookups happen when a game is saved with a blank cover, when its details dialog is first opened, from Settings → "Find missing covers and details", and once on start-up for the sample games. A lookup never replaces a cover the user pasted, or a match they picked. Defaults: `igdbId` null, `releaseDate` "" (YYYY, YYYY-MM or YYYY-MM-DD), name lists `[]`, `summary` "" (max 2000 characters). Use `OmniPlay.igdb`; never call IGDB directly.
 - `platforms` is an array with at least one of: PC, PlayStation, Xbox, Switch, Mobile, Other (kept in that order). A game with 2 or more is cross-platform. Old saves and exports with a single `platform` are migrated to a one-item array; the retired "Cross Platform" value becomes `["Other"]`.
 - Platform filters match when ANY of a game's platforms matches. Use the helpers in `shared.js` (`onPlatform`, `platformMatches`, `platformText`, `platformWords`, `isCrossPlatform`).
 - Statuses: `backlog`, `in-progress`, `completed`.
 - All loading goes through `sanitizeGame()` in `shared.js`. A new field gets a safe default there, so old saves migrate without losing anything.
-- Other keys: `omniplay.rail.v1`, `omniplay.motion.v1`, `omniplay.theme.v1`, `omniplay.view.v1`, `omniplay.rawgKey.v1`, `omniplay.rawgCache.v1`, `omniplay.igdbCache.v1`, `omniplay.seedCovers.v1`.
+- Other keys: `omniplay.rail.v1`, `omniplay.motion.v1`, `omniplay.theme.v1`, `omniplay.view.v1`, `omniplay.igdbCache.v1`, `omniplay.seedCovers.v1`.
 - Cross-tab sync uses the `storage` event. Pages listen with `OmniPlay.on('games', …)` and re-render.
 
 ## Coding rules

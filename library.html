@@ -57,6 +57,7 @@
                 <li><a href="favorites.html">Favorites</a></li>
                 <li><a href="progress.html">Progress</a></li>
                 <li><a href="settings.html">Settings</a></li>
+                <li><a href="about.html">About</a></li>
             </ul>
         </nav>
 
@@ -94,6 +95,7 @@
                         <option value="all">All statuses</option>
                         <option value="backlog">Backlog</option>
                         <option value="in-progress">In Progress</option>
+                        <option value="ongoing">Ongoing</option>
                         <option value="completed">Completed</option>
                     </select>
                 </div>
@@ -135,7 +137,6 @@
 
     <footer>
         <p>Dylan Davis; 2026 OmniPlay. All rights reserved.</p>
-        <p><a href="about.html">About OmniPlay</a></p>
         <!-- IGDB asks for a visible credit wherever its game data is shown. -->
         <p class="attribution"><a href="https://www.igdb.com">Game data from IGDB.com</a></p>
     </footer>
@@ -177,6 +178,7 @@
                 <select id="game-status" name="status" aria-describedby="game-status-error">
                     <option value="backlog">Backlog</option>
                     <option value="in-progress">In Progress</option>
+                    <option value="ongoing">Ongoing</option>
                     <option value="completed">Completed</option>
                 </select>
                 <p class="field-error" id="game-status-error" data-error-for="status" hidden></p>
@@ -188,11 +190,10 @@
                     placeholder="https://example.com/cover.jpg" aria-describedby="game-cover-error">
                 <p class="field-error" id="game-cover-error" data-error-for="cover" hidden></p>
 
-                <!-- RAWG: "Find cover" shows when a key is saved; the hint shows when there is none. -->
+                <!-- "Find cover" searches IGDB. A blank cover is filled in from IGDB after saving. -->
                 <div class="cover-tools">
-                    <button type="button" class="btn btn-secondary" id="find-cover-btn" aria-controls="cover-results" hidden>Find cover</button>
-                    <p class="cover-hint" id="cover-hint">Leave this blank to use the initials tile. To fill in covers automatically,
-                        <a href="settings.html">add a free RAWG key in Settings</a>.</p>
+                    <button type="button" class="btn btn-secondary" id="find-cover-btn" aria-controls="cover-results">Find cover</button>
+                    <p class="cover-hint" id="cover-hint">Or leave this blank, and OmniPlay will look up the cover when you save.</p>
                 </div>
                 <p class="cover-status" id="cover-status" hidden></p>
                 <fieldset class="cover-results" id="cover-results" hidden>

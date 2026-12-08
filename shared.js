@@ -22,8 +22,7 @@
      5. Connect + announcer
      6. Toasts
      7. Game data (load, migrate, save, cross-tab sync)
-     8. RAWG client (cover art)              <-- ⚑ see ACTION NEEDED notes
-     8b. IGDB client (game details, through the OmniPlay Cloudflare Worker)
+     8. IGDB client (cover art + game details, through the OmniPlay Cloudflare Worker)
      9. Navigation (logo toggle, drawer, rail, focus trap, swipe)
     10. Cards (build, FLIP render, counters, tilt, card actions, celebration)
     11. Dialogs (Add/Edit game, game details, confirm)
@@ -40,25 +39,32 @@
     games: 'omniplay.games.v1',
     gamesBackup: 'omniplay.games.backup.v1', // copy of unreadable data, never overwritten silently
     rail: 'omniplay.rail.v1',
-    rawgKey: 'omniplay.rawgKey.v1',
-    rawgCache: 'omniplay.rawgCache.v1',
     igdbCache: 'omniplay.igdbCache.v1',
     seedCovers: 'omniplay.seedCovers.v1',
     motion: 'omniplay.motion.v1',
     theme: 'omniplay.theme.v1',
     view: 'omniplay.view.v1',
   });
+  // Cover art used to come from RAWG, with the user's own API key. Everything
+  // now comes from IGDB, so these old keys are deleted on start-up: there is no
+  // reason to keep someone's API key sitting in their browser.
+  const LEGACY_KEYS = Object.freeze(['omniplay.rawgKey.v1', 'omniplay.rawgCache.v1']);
 
   const DESKTOP_QUERY = '(min-width: 800px)';
   const UNDO_MS = 6000;
 
   // A game has one OR MORE of these (game.platforms is an array, kept in this order).
   const PLATFORMS = Object.freeze(['PC', 'PlayStation', 'Xbox', 'Switch', 'Mobile', 'Other']);
-  const STATUS_KEYS = Object.freeze(['backlog', 'in-progress', 'completed']);
+  // The order here is the order used by every status <select> and by "Sort by Status".
+  // "ongoing" is for games with no ending (online multiplayer, live-service games).
+  // Old saves never used it, so nothing needs migrating: sanitizeGame() simply
+  // accepts it now because it is in this list.
+  const STATUS_KEYS = Object.freeze(['backlog', 'in-progress', 'ongoing', 'completed']);
   // Every status gets an icon AND a word, so colour is never the only signal.
   const STATUS_INFO = Object.freeze({
     'backlog': { label: 'Backlog', icon: '○' },
     'in-progress': { label: 'In Progress', icon: '◐' },
+    'ongoing': { label: 'Ongoing', icon: '∞' },
     'completed': { label: 'Completed', icon: '✓' },
   });
 
@@ -78,6 +84,7 @@
     'favorites': 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
     'progress': 'M4 20v-6 M10 20V4 M16 20v-9 M21 20H3',
     'settings': 'M4 7h10 M18 7h2 M4 17h2 M10 17h10 M16 5v4 M8 15v4',
+    'about': 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v5 M12 7.5v.5',
     'fallback': 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
     'close': 'M6 6l12 12 M18 6L6 18',
     'star': 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
@@ -204,8 +211,7 @@
      3. EVENT BUS
      Modules emit, pages listen. Events used:
        'games'     { reason: 'sync' | 'update' | 'replace' }  data changed outside the page's own code
-       'rawgKey'   { hasKey }                                 key saved / cleared (any tab)
-       'rawgBatch' { running }                                a batch cover lookup started / ended
+       'coverBatch' { running }                               a batch IGDB lookup started / ended
        'motion'    { pref, reduced }                          reduced-motion setting resolved
        'theme'     { pref, theme }                            colour theme resolved ('light' | 'dark')
        'rail'      { collapsed }                              desktop sidebar changed
@@ -526,16 +532,18 @@
 
      DATA MIGRATION (plain words):
      Older saves only had { id, title, platform, status, cover }. Newer code
-     also wants favorite, rawgId and addedAt, and replaced the single
+     also wants favorite and addedAt, and replaced the single
      platform with a platforms ARRAY. Instead of a risky one-time
      "upgrade script", EVERY load runs each game through sanitizeGame(), which
      fills in anything missing with a safe default:
-       favorite  -> false, rawgId -> null,
+       favorite  -> false,
        addedAt   -> a made-up timestamp that keeps the saved order
                     (old saves were newest-first, so index 0 gets the newest),
        platforms -> built from the old platform: 'PC' becomes ['PC'],
        igdbId -> null, releaseDate -> '', summary -> '',
        developers / publishers / genres -> [] (IGDB details, filled in later).
+     Unknown fields are dropped, which is how the retired "rawgId" disappears
+     from old saves. (Old RAWG cover LINKS are kept until IGDB replaces them.)
      The same function cleans imported files, so old exports still work.
      If the cleaned list differs from what was stored, we save it back once.
      Nothing the user typed is thrown away.
@@ -589,14 +597,12 @@
         : '';
       if (!title) return null;
       const cover = isValidCover(raw.cover) ? raw.cover : '';
-      const rawgId = cover && Number.isSafeInteger(raw.rawgId) && raw.rawgId > 0 ? raw.rawgId : null;
       return {
         id: typeof raw.id === 'string' && raw.id && raw.id.length <= 64 ? raw.id : uid(),
         title,
         platforms: sanitizePlatforms(raw),
         status: STATUS_KEYS.includes(raw.status) ? raw.status : 'backlog',
         cover,
-        rawgId,
         favorite: raw.favorite === true,
         addedAt: Number.isFinite(raw.addedAt) && raw.addedAt > 0 ? raw.addedAt : now - index,
         igdbId: Number.isSafeInteger(raw.igdbId) && raw.igdbId > 0 ? raw.igdbId : null,
@@ -750,324 +756,9 @@
   })();
 
   /* ======================================================================
-     8. RAWG CLIENT (cover art)
-     ----------------------------------------------------------------------
-     ⚑ ACTION NEEDED (you) — I could not reach api.rawg.io from my build
-       environment, so this client was tested against simulated RAWG
-       responses only. Before you rely on it:
-       1. Get a free key: https://rawg.io/apidocs  (sign up, then "Get API Key").
-       2. Open settings.html in the browser and paste the key there.
-          Do NOT paste it into this file or any other file.
-       3. Run the "Invalid RAWG key" and "No network" checks from NOTES.md
-          and tell me if any message or status code differs from what's
-          described below (especially what RAWG sends when your monthly
-          quota runs out — I treat 429, or a 401/403 whose text mentions
-          "limit" or "quota", as a rate limit).
-     ----------------------------------------------------------------------
-
-     REQUEST + CACHE FLOW (plain words):
-       search(title)
-         1. No key?                 -> stop quietly (the app works without RAWG).
-         2. Title in the lookup cache (keyed by lowercase title)?
-                                    -> use the cached results, no request at all.
-         3. Same title already being fetched (double click)?
-                                    -> reuse that same request.
-         4. Otherwise fetch https://api.rawg.io/api/games?key=…&search=…&page_size=5
-            with an 8-second timeout (AbortController).
-         5. Turn the HTTP result into either { ok: true, results }
-            or { ok: false, error: 'offline' | 'auth' | 'rate' | 'timeout' | 'server' | 'network' }.
-         6. Successful answers (even "no results") go into the lookup cache.
-       The chosen cover URL and RAWG id are then saved ON THE GAME itself, so
-       a game with a cover is never looked up again (not even on page load).
-     ====================================================================== */
-  const rawg = (() => {
-    const ENDPOINT = 'https://api.rawg.io/api/games';
-    const TIMEOUT_MS = 8000;
-    const BATCH_DELAY_MS = 700;               // pause between real requests in a batch
-    const CACHE_LIMIT = 300;                  // newest 300 titles are kept
-    const MISS_TTL_MS = 7 * 24 * 60 * 60 * 1000; // "no results" is retried after a week
-    const ERROR_COOLDOWN_MS = 60 * 1000;      // the same error toast at most once a minute
-
-    const ERROR_TEXT = {
-      offline: "You're offline, so cover art can't be fetched right now. Your games are still saved.",
-      auth: "RAWG didn't accept your API key, so no cover art was fetched. Check the key on the Settings page.",
-      rate: "RAWG's request limit has been reached. Cover art will work again later.",
-      timeout: 'RAWG took too long to answer. Try finding the cover again in a moment.',
-      server: 'RAWG is having trouble right now. Try finding the cover again later.',
-      network: "Couldn't reach RAWG. Check your internet connection and try again.",
-    };
-    // Short versions for the inline status line inside the Add Game dialog.
-    const ERROR_SHORT = {
-      'offline': "You're offline. Paste a link instead, or try again later.",
-      'auth': "RAWG didn't accept your API key. Check it on the Settings page.",
-      'rate': "RAWG's request limit has been reached. Try again later.",
-      'timeout': 'RAWG took too long to answer. Try again.',
-      'server': 'RAWG is having trouble right now. Try again later.',
-      'network': "Couldn't reach RAWG. Check your connection.",
-      'no-key': 'Add a RAWG key on the Settings page to search for covers.',
-    };
-
-    const inflight = new Map();
-    const lastErrorAt = {};
-    let batchRunning = false;
-
-    /* ---------- Key ---------- */
-    function getKey() {
-      const key = storage.get(KEYS.rawgKey);
-      return typeof key === 'string' ? key.trim() : '';
-    }
-    const hasKey = () => getKey().length > 0;
-
-    /** A loose shape check, only to catch obvious paste mistakes (RAWG keys are long letters + digits). */
-    const looksLikeKey = (key) => /^[A-Za-z0-9]{16,64}$/.test(key);
-
-    function saveKey(value) {
-      const key = String(value || '').trim();
-      if (!key) return false;
-      const ok = storage.set(KEYS.rawgKey, key);
-      // A new key deserves a fresh try at the sample covers if they never finished.
-      if (ok && storage.get(KEYS.seedCovers) !== 'done') storage.remove(KEYS.seedCovers);
-      emit('rawgKey', { hasKey: ok });
-      return ok;
-    }
-
-    function clearKey() {
-      storage.remove(KEYS.rawgKey);
-      emit('rawgKey', { hasKey: false });
-    }
-
-    /* ---------- Lookup cache: { "elden ring": { r: [results], t: savedAt } } ---------- */
-    const cacheKeyFor = (title) => title.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
-
-    function readCache() {
-      try {
-        const obj = JSON.parse(storage.get(KEYS.rawgCache) || '{}');
-        return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
-      } catch (_) {
-        return {};
-      }
-    }
-
-    function writeCache(cache) {
-      let entries = Object.entries(cache);
-      if (entries.length > CACHE_LIMIT) {
-        entries = entries.sort((a, b) => ((b[1] && b[1].t) || 0) - ((a[1] && a[1].t) || 0)).slice(0, CACHE_LIMIT);
-      }
-      storage.set(KEYS.rawgCache, JSON.stringify(Object.fromEntries(entries))); // full storage? the cache just isn't kept
-    }
-
-    function getCached(title) {
-      const entry = readCache()[cacheKeyFor(title)];
-      if (!entry || !Array.isArray(entry.r)) return null;
-      if (!entry.r.length && Date.now() - (Number(entry.t) || 0) > MISS_TTL_MS) return null;
-      return entry.r.map(cleanResult).filter(Boolean); // re-check: storage can be edited by hand
-    }
-
-    function clearCache() { storage.remove(KEYS.rawgCache); }
-
-    /** Keep only what we need from one RAWG result, and only if it is safe to use. */
-    function cleanResult(r) {
-      if (!r || typeof r !== 'object') return null;
-      const id = Number(r.id);
-      const name = typeof r.name === 'string' ? r.name.trim().slice(0, 120) : '';
-      const image = typeof r.image === 'string' ? r.image
-        : (typeof r.background_image === 'string' ? r.background_image : '');
-      let year = typeof r.year === 'string' ? r.year : '';
-      if (!year && typeof r.released === 'string') {
-        const match = /^(\d{4})/.exec(r.released);
-        if (match) year = match[1];
-      }
-      if (!Number.isSafeInteger(id) || id <= 0 || !name) return null;
-      if (!isHttpsUrl(image)) return null; // a result without a picture is useless as a cover
-      return { id, name, image, year: /^\d{4}$/.test(year) ? year : '' };
-    }
-
-    /* ---------- One HTTP request ---------- */
-    async function request(title, key) {
-      if (navigator.onLine === false) return { ok: false, error: 'offline' };
-
-      const url = new URL(ENDPOINT);
-      url.searchParams.set('key', key);
-      url.searchParams.set('search', title);
-      url.searchParams.set('page_size', '5');
-
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-      try {
-        const res = await fetch(url.toString(), {
-          signal: controller.signal,
-          credentials: 'omit',
-          referrerPolicy: 'no-referrer',
-        });
-        if (res.status === 429) return { ok: false, error: 'rate' };
-        if (res.status === 401 || res.status === 403) {
-          const text = await res.text().catch(() => '');
-          return { ok: false, error: /limit|quota/i.test(text) ? 'rate' : 'auth' };
-        }
-        if (!res.ok) return { ok: false, error: 'server' };
-        let body;
-        try { body = await res.json(); } catch (_) { return { ok: false, error: 'server' }; }
-        const list = body && Array.isArray(body.results) ? body.results : [];
-        return { ok: true, results: list.map(cleanResult).filter(Boolean).slice(0, 5) };
-      } catch (err) {
-        // fetch() rejects for: abort (our timeout), no connection, DNS, CORS. None are bugs, so no console output.
-        if (err && err.name === 'AbortError') return { ok: false, error: 'timeout' };
-        return { ok: false, error: navigator.onLine === false ? 'offline' : 'network' };
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-
-    /** Cached, de-duplicated search. Always resolves, never throws. */
-    async function search(title, { useCache = true } = {}) {
-      const clean = String(title || '').trim();
-      if (!clean) return { ok: true, results: [], fromCache: true };
-      const key = getKey();
-      if (!key) return { ok: false, error: 'no-key' };
-
-      const cacheKey = cacheKeyFor(clean);
-      if (useCache) {
-        const cached = getCached(clean);
-        if (cached) return { ok: true, results: cached, fromCache: true };
-      }
-      if (inflight.has(cacheKey)) return inflight.get(cacheKey);
-
-      const promise = request(clean, key)
-        .then((result) => {
-          if (result.ok) {
-            const cache = readCache();
-            cache[cacheKey] = { r: result.results, t: Date.now() };
-            writeCache(cache);
-          }
-          return { ...result, fromCache: false };
-        })
-        .finally(() => inflight.delete(cacheKey));
-      inflight.set(cacheKey, promise);
-      return promise;
-    }
-
-    /** Used by Settings to check a key BEFORE saving it. One real request, no cache. */
-    const testKey = (key) => request('Hades', String(key || '').trim());
-
-    /* ---------- Errors: one clear toast per kind, never one per game ---------- */
-    function reportError(kind) {
-      if (!ERROR_TEXT[kind]) return; // 'no-key' is not an error: the app just works without covers
-      const now = Date.now();
-      if (now - (lastErrorAt[kind] || 0) < ERROR_COOLDOWN_MS) return;
-      lastErrorAt[kind] = now;
-      const onSettings = document.body.dataset.page === 'settings';
-      showToast({
-        type: 'error',
-        message: ERROR_TEXT[kind],
-        duration: 9000,
-        actionLabel: kind === 'auth' && !onSettings ? 'Open Settings' : '',
-        onAction: () => { window.location.href = 'settings.html'; },
-      });
-    }
-
-    const errorText = (kind) => ERROR_SHORT[kind] || ERROR_SHORT.network;
-
-    /** Put the first result on the game, unless it was deleted or got a cover meanwhile. */
-    function applyBest(gameId, results) {
-      const game = data.find(gameId);
-      if (!game || game.cover) return 'skipped';
-      const best = results[0];
-      if (!best) return 'none';
-      data.update(gameId, { cover: best.image, rawgId: best.id }, { notify: true });
-      return 'found';
-    }
-
-    /** Background lookup after saving a game with a blank cover. Never blocks the form. */
-    async function autoCover(gameId) {
-      const game = data.find(gameId);
-      if (!game || game.cover || !hasKey()) return;
-      const title = game.title;
-      announce('Looking for cover art…');
-      const result = await search(title);
-      if (!result.ok) { reportError(result.error); return; }
-      const outcome = applyBest(gameId, result.results);
-      if (outcome === 'found') announce(`Cover found for ${title}`);
-      else if (outcome === 'none') announce(`No cover found for ${title}`);
-    }
-
-    /**
-     * Look up covers for several games, ONE AT A TIME, with a short pause between
-     * real requests (cache hits don't wait). The first error stops the whole batch
-     * and shows a single toast, so 6 games never means 6 error messages.
-     */
-    async function fetchMissing(ids, { announceSummary = true } = {}) {
-      if (batchRunning) return { started: false, found: 0, tried: 0, error: null };
-      if (!hasKey()) return { started: false, found: 0, tried: 0, error: 'no-key' };
-      const queue = ids.filter((id) => { const g = data.find(id); return g && !g.cover; });
-      if (!queue.length) return { started: true, found: 0, tried: 0, error: null };
-
-      batchRunning = true;
-      emit('rawgBatch', { running: true });
-      announce('Looking for cover art…');
-      let found = 0;
-      let tried = 0;
-      let error = null;
-      try {
-        for (let i = 0; i < queue.length; i += 1) {
-          const game = data.find(queue[i]);
-          if (!game || game.cover) continue; // deleted, or a cover arrived meanwhile
-          const result = await search(game.title);
-          tried += 1;
-          if (!result.ok) { error = result.error; reportError(error); break; }
-          if (applyBest(game.id, result.results) === 'found') found += 1;
-          if (!result.fromCache && i < queue.length - 1) await sleep(BATCH_DELAY_MS);
-        }
-      } finally {
-        batchRunning = false;
-        emit('rawgBatch', { running: false });
-      }
-      if (!error && announceSummary) {
-        announce(found
-          ? `Found cover art for ${found} of ${plural(tried, 'game')}`
-          : 'No new cover art found');
-      }
-      return { started: true, found, tried, error };
-    }
-
-    /**
-     * Sample-game covers. Flag values in localStorage:
-     *   'done'            finished, never again (until Reset library)
-     *   'running:<time>'  another tab/page is doing it right now
-     *   'wait:<time>'     an error happened; don't retry before <time>
-     *   'key-rejected'    the key was refused; wait for a new key
-     */
-    function maybeFetchSeedCovers() {
-      if (!hasKey()) return;
-      const flag = storage.get(KEYS.seedCovers) || '';
-      if (flag === 'done' || flag === 'key-rejected') return;
-      const [kind, time] = flag.split(':');
-      if (kind === 'running' && Date.now() - Number(time) < 2 * 60 * 1000) return;
-      if (kind === 'wait' && Date.now() < Number(time)) return;
-
-      const seedTitles = new Set(SEED_GAMES.map((g) => g.title));
-      const ids = data.all().filter((g) => seedTitles.has(g.title) && !g.cover).map((g) => g.id);
-      if (!ids.length) { storage.set(KEYS.seedCovers, 'done'); return; }
-
-      storage.set(KEYS.seedCovers, `running:${Date.now()}`);
-      fetchMissing(ids).then((result) => {
-        if (!result.started) storage.remove(KEYS.seedCovers);
-        else if (!result.error) storage.set(KEYS.seedCovers, 'done');
-        else if (result.error === 'auth') storage.set(KEYS.seedCovers, 'key-rejected');
-        else storage.set(KEYS.seedCovers, `wait:${Date.now() + (result.error === 'rate' ? 60 : 10) * 60 * 1000}`);
-      });
-    }
-
-    return {
-      getKey, hasKey, looksLikeKey, saveKey, clearKey, testKey,
-      search, autoCover, fetchMissing, maybeFetchSeedCovers,
-      reportError, errorText, clearCache, readCache,
-      restoreCache: (raw) => { if (raw) storage.set(KEYS.rawgCache, raw); },
-      isBatchRunning: () => batchRunning,
-    };
-  })();
-
-  /* ======================================================================
-     8b. IGDB CLIENT (game details)
+     8. IGDB CLIENT (cover art + game details)
+     Everything OmniPlay knows about a game beyond what you typed (cover,
+     release date, developers, publishers, genres, summary) comes from IGDB.
      IGDB needs a secret token, which must never be in a web page. So the
      browser asks OUR Cloudflare Worker, and the Worker asks IGDB:
 
@@ -1077,7 +768,7 @@
      developers, publishers, genres, platforms }] }. Every field is checked
      again here before it is used, because it comes from outside the app.
 
-     Same safety rules as the RAWG client:
+     Safety rules:
        - 8-second timeout (AbortController)
        - one request per title at a time (a second click reuses the first)
        - results cached by lower-case title in localStorage
@@ -1210,15 +901,22 @@
       return results.find((r) => cacheKeyFor(r.name) === want) || results[0] || null;
     }
 
+    /* Where did a cover come from? Only covers OmniPlay fetched itself may be
+       replaced by a lookup. A link the user pasted is never touched. */
+    const isIgdbCover = (url) => /^https:\/\/images\.igdb\.com\//.test(url || '');
+    const isRawgCover = (url) => /^https:\/\/media\.rawg\.io\//.test(url || ''); // left over from the old RAWG feature
+    const isFetchedCover = (url) => isIgdbCover(url) || isRawgCover(url);
+
     /**
-     * Save one result's details onto a game. The cover is only filled in when
-     * the game has none, or when its current cover also came from IGDB (an
-     * earlier, wrong match), so a cover the user chose is never replaced.
+     * Save one result's details onto a game. The cover changes only when:
+     *   - the game has no cover, or
+     *   - its cover came from IGDB (an earlier, wrong match), or
+     *   - its cover is an old RAWG one AND IGDB has a picture to replace it.
+     * So a cover the user pasted is never replaced.
      */
     function applyResult(gameId, result) {
       const game = data.find(gameId);
       if (!game || !result) return null;
-      const coverFromIgdb = /^https:\/\/images\.igdb\.com\//.test(game.cover);
       const fields = {
         igdbId: result.id,
         releaseDate: result.releaseDate,
@@ -1227,9 +925,8 @@
         genres: result.genres,
         summary: result.summary,
       };
-      if (!game.cover || coverFromIgdb) {
+      if (!game.cover || isIgdbCover(game.cover) || (isRawgCover(game.cover) && result.cover)) {
         fields.cover = result.cover;
-        fields.rawgId = null;
       }
       // notify: pages re-render their cards (a cover may have arrived).
       return data.update(gameId, fields, { notify: true });
@@ -1238,7 +935,143 @@
     const errorText = (kind) => ERROR_TEXT[kind] || ERROR_TEXT.network;
     const clearCache = () => storage.remove(KEYS.igdbCache);
 
-    return { search, bestMatch, applyResult, errorText, clearCache, getCached };
+    /* ---------- Background lookups (no dialog open) ---------- */
+    const BATCH_DELAY_MS = 700;          // pause between real requests in a batch
+    const ERROR_COOLDOWN_MS = 60 * 1000; // the same error toast at most once a minute
+    const TOAST_TEXT = {
+      offline: "You're offline, so cover art and details can't be fetched right now. Your games are still saved.",
+      rate: 'Too many lookups right now. Try again in a moment.',
+      timeout: 'The game database took too long to answer. Try again in a moment.',
+      server: 'The game database is having trouble right now. Try again later.',
+      network: "Couldn't reach the game database. Check your internet connection and try again.",
+    };
+    const lastErrorAt = {};
+    let batchRunning = false;
+
+    /** One clear toast per kind of error, never one per game. */
+    function reportError(kind) {
+      if (!TOAST_TEXT[kind]) return;
+      const now = Date.now();
+      if (now - (lastErrorAt[kind] || 0) < ERROR_COOLDOWN_MS) return;
+      lastErrorAt[kind] = now;
+      showToast({ type: 'error', message: TOAST_TEXT[kind], duration: 9000 });
+    }
+
+    /**
+     * Which result belongs to this game? If the user already picked a match
+     * ("Not the right game?"), only that same IGDB game counts, so a batch
+     * lookup can never swap their choice for a different game.
+     */
+    function pickFor(game, results) {
+      if (game.igdbId) return results.find((r) => r.id === game.igdbId) || null;
+      return bestMatch(game.title, results);
+    }
+
+    /** Does this game still need a lookup? (No cover, an old RAWG cover, or no details yet.) */
+    const needsLookup = (game) => !game.cover || isRawgCover(game.cover) || !game.igdbId;
+
+    /** Look one game up and save what was found. Resolves to 'found' | 'none' | an error kind. */
+    async function fillOne(gameId) {
+      const game = data.find(gameId);
+      if (!game) return 'none';
+      const result = await search(game.title);
+      if (!result.ok) return result.error === 'none' ? 'none' : result.error;
+      const match = pickFor(game, result.results);
+      if (!match) return 'none';
+      const current = data.find(gameId); // re-read: it may have been deleted during the request
+      if (!current) return 'none';
+      // Copy the cover STRING now: data.update() changes the same game object in place.
+      const coverBefore = current.cover;
+      const updated = applyResult(gameId, match);
+      return updated && updated.cover && updated.cover !== coverBefore ? 'found' : 'none';
+    }
+
+    /** After saving a game with a blank cover. Never blocks the form. */
+    async function autoFill(gameId) {
+      const game = data.find(gameId);
+      if (!game || game.cover) return;
+      const title = game.title;
+      announce('Looking for cover art…');
+      const outcome = await fillOne(gameId);
+      if (outcome === 'found') announce(`Cover found for ${title}`);
+      else if (outcome === 'none') announce(`No cover found for ${title}`);
+      else reportError(outcome);
+    }
+
+    /**
+     * Look up several games ONE AT A TIME, with a short pause between real
+     * requests. The first error stops the batch, so 6 games never means 6
+     * error messages. quiet: no toasts at all (used for the automatic
+     * start-up job, which nobody asked for, so it shouldn't complain).
+     */
+    async function fillMissing(ids, { announceSummary = true, quiet = false } = {}) {
+      if (batchRunning) return { started: false, found: 0, tried: 0, error: null };
+      const queue = ids.filter((id) => { const g = data.find(id); return g && needsLookup(g); });
+      if (!queue.length) return { started: true, found: 0, tried: 0, error: null };
+
+      batchRunning = true;
+      emit('coverBatch', { running: true });
+      if (!quiet) announce('Looking for cover art…');
+      let found = 0;
+      let tried = 0;
+      let error = null;
+      try {
+        for (let i = 0; i < queue.length; i += 1) {
+          const game = data.find(queue[i]);
+          if (!game || !needsLookup(game)) continue; // deleted, or filled in meanwhile
+          const wasCached = Boolean(getCached(game.title));
+          const outcome = await fillOne(game.id);
+          tried += 1;
+          if (outcome === 'found') found += 1;
+          else if (outcome !== 'none') { error = outcome; if (!quiet) reportError(error); break; }
+          if (!wasCached && i < queue.length - 1) await sleep(BATCH_DELAY_MS);
+        }
+      } finally {
+        batchRunning = false;
+        emit('coverBatch', { running: false });
+      }
+      if (!error && announceSummary && !quiet) {
+        announce(found ? `Found cover art for ${found} of ${plural(tried, 'game')}` : 'No new cover art found');
+      }
+      return { started: true, found, tried, error };
+    }
+
+    /**
+     * Start-up job, run quietly once: covers for the sample games, and IGDB
+     * covers in place of any old RAWG ones. Flag values in localStorage:
+     *   'igdb-done'       finished, never again (until Reset library)
+     *   'running:<time>'  another tab/page is doing it right now
+     *   'wait:<time>'     an error happened; don't retry before <time>
+     * Any other value (like 'done' from the RAWG days) means "run it once more".
+     */
+    function maybeAutoFill() {
+      const flag = storage.get(KEYS.seedCovers) || '';
+      if (flag === 'igdb-done') return;
+      const [kind, time] = flag.split(':');
+      if (kind === 'running' && Date.now() - Number(time) < 2 * 60 * 1000) return;
+      if (kind === 'wait' && Date.now() < Number(time)) return;
+
+      const seedTitles = new Set(SEED_GAMES.map((g) => g.title));
+      const ids = data.all()
+        .filter((g) => (seedTitles.has(g.title) && !g.cover) || isRawgCover(g.cover))
+        .map((g) => g.id);
+      if (!ids.length) { storage.set(KEYS.seedCovers, 'igdb-done'); return; }
+
+      storage.set(KEYS.seedCovers, `running:${Date.now()}`);
+      fillMissing(ids, { quiet: true }).then((result) => {
+        if (!result.started) storage.remove(KEYS.seedCovers);
+        else if (!result.error) storage.set(KEYS.seedCovers, 'igdb-done');
+        else storage.set(KEYS.seedCovers, `wait:${Date.now() + (result.error === 'rate' ? 60 : 10) * 60 * 1000}`);
+      });
+    }
+
+    return {
+      search, bestMatch, applyResult, errorText, clearCache, getCached,
+      autoFill, fillMissing, maybeAutoFill, needsLookup, isFetchedCover,
+      readCacheRaw: () => storage.get(KEYS.igdbCache),
+      restoreCache: (raw) => { if (raw) storage.set(KEYS.igdbCache, raw); },
+      isBatchRunning: () => batchRunning,
+    };
   })();
 
   /* ======================================================================
@@ -1845,7 +1678,9 @@
     const game = data.find(id);
     if (!game || !STATUS_KEYS.includes(status) || game.status === status) return null;
     data.update(id, { status });
-    announce(`${game.title} marked ${STATUS_INFO[status].label}. ${countByStatus('in-progress')} in progress, ${countByStatus('completed')} completed`);
+    const ongoing = countByStatus('ongoing');
+    announce(`${game.title} marked ${STATUS_INFO[status].label}. ${countByStatus('in-progress')} in progress, `
+      + `${ongoing ? `${ongoing} ongoing, ` : ''}${countByStatus('completed')} completed`);
     return game;
   }
 
@@ -1915,7 +1750,7 @@
     let openerCardId = null;
     let returnRole = 'edit'; // which control on the card gets focus back if the opener was rebuilt
     let onSaved = null;
-    let chosen = { url: '', rawgId: null }; // what the user picked from the RAWG list
+    let chosen = { url: '', result: null }; // the IGDB match the user picked from the list
     let skipAuto = false;                  // "None of these" was picked: don't auto-fetch on save
     let searchSeq = 0;                     // newer searches cancel older ones
     let busy = false;
@@ -1989,15 +1824,7 @@
       return { ok: !firstInvalid, values, firstInvalid };
     }
 
-    /* ----- "Find cover" picker ----- */
-    function refreshKeyHint() {
-      if (!ready) return;
-      const has = rawg.hasKey();
-      if (d.findBtn) d.findBtn.hidden = !has;
-      if (d.hint) d.hint.hidden = has;
-      if (!has) clearResults();
-    }
-
+    /* ----- "Find cover" picker (results come from IGDB) ----- */
     function setBusy(on) {
       busy = on;
       if (!d.findBtn) return;
@@ -2021,15 +1848,15 @@
     }
 
     function choose(result) {
-      d.cover.value = result.image;
-      chosen = { url: result.image, rawgId: result.id };
+      d.cover.value = result.cover;
+      chosen = { url: result.cover, result };
       skipAuto = false;
       setFieldError('cover', '');
     }
 
     function chooseNone() {
       d.cover.value = '';
-      chosen = { url: '', rawgId: null };
+      chosen = { url: '', result: null };
       skipAuto = true;
       setFieldError('cover', '');
     }
@@ -2040,9 +1867,9 @@
         const id = `cover-choice-${i}`;
         const input = h('input', { type: 'radio', name: 'cover-choice', id, value: String(i), class: 'cover-radio' });
         input.addEventListener('change', () => { if (input.checked) choose(r); });
-        if (chosen.url && chosen.url === r.image) input.checked = true;
+        if (chosen.url && chosen.url === r.cover) input.checked = true;
         const thumb = h('img', {
-          class: 'cover-thumb', alt: '', width: '48', height: '64', decoding: 'async', referrerpolicy: 'no-referrer', src: r.image,
+          class: 'cover-thumb', alt: '', width: '48', height: '64', decoding: 'async', referrerpolicy: 'no-referrer', src: r.cover,
         });
         thumb.addEventListener('error', () => {
           thumb.replaceWith(h('span', { class: 'cover-thumb cover-thumb-missing', 'aria-hidden': 'true' }));
@@ -2071,31 +1898,33 @@
         d.title.focus();
         return;
       }
-      if (!rawg.hasKey()) { refreshKeyHint(); return; }
 
       const seq = ++searchSeq;
       setBusy(true);
       showStatus('Looking for cover art…');
       announce('Looking for cover art…');
-      const result = await rawg.search(title);
+      const result = await igdb.search(title);
       if (seq !== searchSeq || !d.dialog.open) return; // closed, or title changed meanwhile
       setBusy(false);
 
-      if (!result.ok) {
+      // 'none' (nothing found) is not an error here: it falls through to the message below.
+      if (!result.ok && result.error !== 'none') {
         // Inside the dialog we explain inline instead of stacking a toast behind it.
         d.results.hidden = true;
-        showStatus(rawg.errorText(result.error));
-        announce(rawg.errorText(result.error));
+        showStatus(igdb.errorText(result.error));
+        announce(igdb.errorText(result.error));
         return;
       }
-      if (!result.results.length) {
+      // A match without a picture is no use as a cover, so only show ones with one.
+      const withCovers = result.ok ? result.results.filter((r) => r.cover) : [];
+      if (!withCovers.length) {
         d.results.hidden = true;
         showStatus(`No cover found for “${title}”. Paste a link instead, or leave it blank.`);
         announce(`No cover found for ${title}`);
         return;
       }
-      renderResults(result.results);
-      const n = result.results.length;
+      renderResults(withCovers);
+      const n = withCovers.length;
       showStatus(`${plural(n, 'match', 'matches')} found. Pick the right game below.`);
       announce(`Found ${plural(n, 'possible cover')} for ${title}. Use the arrow keys to choose one`);
       const checked = d.resultList.querySelector('input:checked') || d.resultList.querySelector('input');
@@ -2106,10 +1935,9 @@
     function resetForm() {
       d.form.reset();
       FIELD_KEYS.forEach((key) => setFieldError(key, ''));
-      chosen = { url: '', rawgId: null };
+      chosen = { url: '', result: null };
       skipAuto = false;
       clearResults();
-      refreshKeyHint();
     }
 
     function show() {
@@ -2145,7 +1973,7 @@
       platformBoxes().forEach((box) => { box.checked = game.platforms.includes(box.value); });
       d.status.value = game.status;
       d.cover.value = game.cover;
-      chosen = { url: game.cover, rawgId: game.rawgId };
+      chosen = { url: game.cover, result: null };
       show();
       d.title.select();
     }
@@ -2160,7 +1988,6 @@
         platforms: v.platforms,
         status: v.status,
         cover: v.cover,
-        rawgId: v.cover && v.cover === chosen.url ? chosen.rawgId : null,
       };
 
       let game;
@@ -2176,12 +2003,16 @@
         if (!game) return;
       }
 
+      // A match picked from the list brings its details too (release date,
+      // developers, summary…), so the details dialog won't need to look it up.
+      if (chosen.result && v.cover && v.cover === chosen.url) game = igdb.applyResult(game.id, chosen.result) || game;
+
       const wantAuto = !v.cover && !skipAuto;
       const savedMode = mode;
       d.dialog.close('saved');
       if (onSaved) onSaved(game, savedMode);
       // The game is saved and shown already; the cover arrives later (or never).
-      if (wantAuto && rawg.hasKey()) rawg.autoCover(game.id);
+      if (wantAuto) igdb.autoFill(game.id);
     }
 
     function onClose() {
@@ -2225,12 +2056,12 @@
         if (key === 'platforms') field.addEventListener('change', () => { if (checkedPlatforms().length) setFieldError(key, ''); });
         else field.addEventListener('input', () => setFieldError(key, ''));
       });
-      // A new title makes old RAWG results meaningless.
+      // A new title makes old search results meaningless.
       d.title.addEventListener('input', () => { if (d.results && !d.results.hidden) clearResults(); skipAuto = false; });
-      // Typing your own link un-picks the RAWG choice.
+      // Typing your own link un-picks the chosen match.
       d.cover.addEventListener('input', () => {
         if (d.cover.value.trim() !== chosen.url) {
-          chosen = { url: '', rawgId: null };
+          chosen = { url: '', result: null };
           if (d.resultList) d.resultList.querySelectorAll('input').forEach((r) => { r.checked = false; });
         }
         skipAuto = false;
@@ -2239,8 +2070,6 @@
       if (d.cancel) d.cancel.addEventListener('click', () => d.dialog.close('cancel'));
       d.dialog.addEventListener('click', (e) => { if (e.target === d.dialog) d.dialog.close('cancel'); });
       d.dialog.addEventListener('close', onClose);
-      on('rawgKey', refreshKeyHint);
-      refreshKeyHint();
       return true;
     }
 
@@ -2731,7 +2560,6 @@
       if (all || e.key === KEYS.rail) nav.syncRail();
       if (all || e.key === KEYS.motion) motion.apply();
       if (all || e.key === KEYS.theme) theme.apply();
-      if (all || e.key === KEYS.rawgKey) emit('rawgKey', { hasKey: rawg.hasKey() });
       if (all || e.key === KEYS.view) emit('view', {});
     });
   }
@@ -2746,6 +2574,7 @@
     started = true;
     const run = () => {
       safe('connect', connect);
+      safe('legacy keys', () => LEGACY_KEYS.forEach((key) => storage.remove(key)));
       safe('motion', motion.apply);
       safe('theme', theme.apply);
       safe('theme toggle', setupThemeToggle); // before nav, so the drawer can make it inert
@@ -2761,8 +2590,8 @@
         });
       }
       if (typeof pageInit === 'function') safe('page', () => pageInit(info));
-      // Sample covers: after the entrance animation, and only if a key exists.
-      setTimeout(() => safe('seed covers', rawg.maybeFetchSeedCovers), 1200);
+      // Sample covers (and replacing old RAWG covers): after the entrance animation.
+      setTimeout(() => safe('auto covers', igdb.maybeAutoFill), 1200);
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run, { once: true });
     else run();
@@ -2773,7 +2602,7 @@
     h, icon, uid, debounce, sleep, storage, isValidCover, safe, plural, on,
     platformText, platformWords, isCrossPlatform, onPlatform, platformMatches,
     animate, motion, theme, announce, showToast, setFocusFallback,
-    data, rawg, nav: { setRailCollapsed: nav.setRailCollapsed, isRailCollapsed: nav.isRailCollapsed },
+    data, nav: { setRailCollapsed: nav.setRailCollapsed, isRailCollapsed: nav.isRailCollapsed },
     buildCard, renderCards, buildEmptyState, createCounter, setCounter, countByStatus, bindCardGrid,
     actions: { setStatus, toggleFavorite, deleteWithUndo, animateOut },
     celebrate, gameDialog, details, igdb, confirmDialog, runEntrance, addRipple, start,

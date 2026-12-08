@@ -32,6 +32,7 @@
     counters.percent = OP.createCounter(document.querySelector('#completion-rate p'), { suffix: '%' });
     counters.backlog = OP.createCounter(document.querySelector('#backlog-count p'));
     counters.progress = OP.createCounter(document.querySelector('#in-progress p'));
+    counters.ongoing = OP.createCounter(document.querySelector('#ongoing-count p'));
     counters.done = OP.createCounter(document.querySelector('#total-completed p'));
     OP.setFocusFallback(els.playing);
   }
@@ -40,10 +41,19 @@
   function summary() {
     const total = state.games.length;
     const done = OP.countByStatus('completed');
+    const ongoing = OP.countByStatus('ongoing');
+    // Ongoing games (online multiplayer, live-service) have no ending, so they
+    // can never be "completed". Leaving them out of the bottom of the fraction
+    // means they don't drag the percentage down forever.
+    //   completion % = completed ÷ (total − ongoing)
+    // If every game is ongoing, there is nothing to divide by, so we show 0%.
+    const completable = total - ongoing;
     return {
       total,
       done,
-      percent: total ? Math.round((done / total) * 100) : 0,
+      ongoing,
+      completable,
+      percent: completable ? Math.round((done / completable) * 100) : 0,
       backlog: OP.countByStatus('backlog'),
       progress: OP.countByStatus('in-progress'),
     };
@@ -55,7 +65,12 @@
     return PLATFORMS
       .map((platform) => {
         const games = state.games.filter((g) => g.platforms.includes(platform));
-        return { platform, total: games.length, done: games.filter((g) => g.status === 'completed').length };
+        return {
+          platform,
+          total: games.length,
+          done: games.filter((g) => g.status === 'completed').length,
+          ongoing: games.filter((g) => g.status === 'ongoing').length,
+        };
       })
       .filter((row) => row.total > 0)
       .sort((a, b) => b.total - a.total || PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform));
@@ -65,13 +80,18 @@
   function renderCompletion(s) {
     if (!els.bar) return;
     // A real <progress>: screen readers announce its value as a percentage.
-    els.bar.max = Math.max(s.total, 1);
+    els.bar.max = Math.max(s.completable, 1);
     els.bar.value = s.done;
-    if (els.barText) {
-      els.barText.textContent = s.total
-        ? `${s.done} of ${OP.plural(s.total, 'game')} completed (${s.percent}%).`
-        : 'No games yet.';
-    }
+    if (!els.barText) return;
+    if (!s.total) { els.barText.textContent = 'No games yet.'; return; }
+    const main = s.completable
+      ? `${s.done} of ${OP.plural(s.completable, 'game')} completed (${s.percent}%).`
+      : 'Nothing to complete yet.';
+    // The note only appears when it matters, so it stays short.
+    const note = s.ongoing
+      ? ` ${OP.plural(s.ongoing, 'ongoing game')} ${s.ongoing === 1 ? "isn't" : "aren't"} counted, because ${s.ongoing === 1 ? 'it has' : 'they have'} no ending.`
+      : '';
+    els.barText.textContent = main + note;
   }
 
   function renderChart(rows) {
@@ -88,7 +108,7 @@
       return h('li', { class: 'bar-row' },
         h('span', { class: 'bar-label', text: row.platform }),
         h('span', { class: 'bar-track' }, fill),
-        h('span', { class: 'bar-value', text: `${OP.plural(row.total, 'game')} · ${row.done} done` }));
+        h('span', { class: 'bar-value', text: `${OP.plural(row.total, 'game')} · ${row.done} done${row.ongoing ? ` · ${row.ongoing} ongoing` : ''}` }));
     }));
     if (state.firstRender) {
       fills.forEach((fill, i) => OP.animate(fill, [
@@ -102,6 +122,7 @@
     els.tableBody.replaceChildren(...rows.map((row) => h('tr', {},
       h('th', { scope: 'row', text: row.platform }),
       h('td', { text: String(row.total) }),
+      h('td', { text: String(row.ongoing) }),
       h('td', { text: String(row.done) }))));
   }
 
@@ -113,10 +134,15 @@
 
   function renderPlaying() {
     if (!els.playing) return;
-    const playing = state.games.filter((g) => g.status === 'in-progress');
+    // In Progress games first, then Ongoing ones. Ongoing games are being played
+    // too, but they have no ending, so they get no "Mark completed" button.
+    const playing = [
+      ...state.games.filter((g) => g.status === 'in-progress'),
+      ...state.games.filter((g) => g.status === 'ongoing'),
+    ];
     if (!playing.length) {
       els.playing.replaceChildren(h('li', { class: 'playing-empty' },
-        h('p', { text: 'Nothing in progress right now. Open your Library and set a game to In Progress.' }),
+        h('p', { text: 'Nothing in progress right now. Open your Library and set a game to In Progress or Ongoing.' }),
         h('a', { class: 'btn btn-secondary empty-action', href: 'library.html', text: 'Go to your Library' })));
       return;
     }
@@ -132,11 +158,24 @@
         h('span', { class: 'playing-text' },
           h('span', { class: 'playing-title', text: game.title }),
           h('span', { class: 'playing-platform', text: OP.platformText(game) })),
-        // Visible text comes first in the accessible name ("Mark completed: Elden Ring"),
-        // so voice-control users can say what they see.
-        h('button', { type: 'button', class: 'btn btn-primary', dataset: { action: 'complete' } },
-          'Mark completed', h('span', { class: 'sr-only', text: `: ${game.title}` })));
+        game.status === 'ongoing' ? ongoingBadge() : completeButton(game));
     }));
+  }
+
+  // Visible text comes first in the accessible name ("Mark completed: Elden Ring"),
+  // so voice-control users can say what they see.
+  function completeButton(game) {
+    return h('button', { type: 'button', class: 'btn btn-primary', dataset: { action: 'complete' } },
+      'Mark completed', h('span', { class: 'sr-only', text: `: ${game.title}` }));
+  }
+
+  // Shown instead of the button: the icon AND the word, so it isn't colour alone.
+  // Screen readers hear "Status: Ongoing" after the title and platform.
+  function ongoingBadge() {
+    const info = OP.STATUS_INFO.ongoing;
+    return h('span', { class: 'status-badge status-ongoing playing-badge' },
+      h('span', { class: 'sr-only', text: 'Status: ' }),
+      h('span', { 'aria-hidden': 'true', text: info.icon }), ` ${info.label}`);
   }
 
   /* ---------- One render for the whole page ---------- */
@@ -150,6 +189,7 @@
     OP.setCounter(counters.percent, s.percent);
     OP.setCounter(counters.backlog, s.backlog);
     OP.setCounter(counters.progress, s.progress);
+    OP.setCounter(counters.ongoing, s.ongoing);
     OP.setCounter(counters.done, s.done);
 
     const rows = byPlatform();
@@ -166,7 +206,7 @@
     const id = item.dataset.id;
     const game = data.find(id);
     if (!game || item.dataset.removing) return;
-    const index = [...els.playing.querySelectorAll('.playing-item')].indexOf(item);
+    const index = [...els.playing.querySelectorAll('[data-action="complete"]')].indexOf(item.querySelector('[data-action="complete"]'));
     const rect = item.getBoundingClientRect(); // measured before it fades away
     await OP.actions.animateOut(item);
     // data.update (not actions.setStatus) so only the toast below speaks, not two messages.
@@ -174,9 +214,11 @@
     render();
     OP.celebrate(rect);
 
-    const items = [...els.playing.querySelectorAll('.playing-item')];
-    const next = items[Math.min(index, items.length - 1)];
-    const target = next ? next.querySelector('[data-action="complete"]') : els.playing.querySelector('.empty-action');
+    // Move focus to the next "Mark completed" button. Ongoing rows have no
+    // button, so we only look at the buttons; if none are left, fall back to
+    // the empty-state link, then to the list itself.
+    const buttons = [...els.playing.querySelectorAll('[data-action="complete"]')];
+    const target = buttons[Math.min(index, buttons.length - 1)] || els.playing.querySelector('.empty-action');
     (target || els.playing).focus({ preventScroll: true });
 
     OP.showToast({

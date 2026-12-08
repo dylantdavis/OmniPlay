@@ -10,13 +10,13 @@
   if (!OP) return;
   const { h, data, PLATFORMS, STATUS_INFO } = OP;
 
-  const FILTER_LABELS = { 'all': 'All', 'in-progress': 'In Progress', 'completed': 'Completed' };
+  const FILTER_LABELS = { 'all': 'All', 'in-progress': 'In Progress', 'ongoing': 'Ongoing', 'completed': 'Completed' };
   const CARD_ACTIONS = ['favorite', 'edit', 'delete'];
 
   // One source of truth. render() reads this and nothing else.
   const state = {
     get games() { return data.all(); },
-    filter: 'all',      // all | in-progress | completed
+    filter: 'all',      // all | in-progress | ongoing | completed
     platform: 'all',    // all | one of PLATFORMS
     query: '',
     firstRender: true,
@@ -73,7 +73,13 @@
   function librarySummary() {
     const total = state.games.length;
     if (!total) return 'Your library is empty. Add your first game to get started.';
-    return `${OP.plural(total, 'game')} in your library, with ${OP.countByStatus('in-progress')} in progress and ${OP.countByStatus('completed')} completed.`;
+    // "ongoing" only joins the sentence when there is at least one, to keep it short.
+    const ongoing = OP.countByStatus('ongoing');
+    const parts = [`${OP.countByStatus('in-progress')} in progress`];
+    if (ongoing) parts.push(`${ongoing} ongoing`);
+    parts.push(`${OP.countByStatus('completed')} completed`);
+    const list = parts.length > 2 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join(' and ');
+    return `${OP.plural(total, 'game')} in your library, with ${list}.`;
   }
 
   function render(opts = {}) {
