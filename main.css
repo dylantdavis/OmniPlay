@@ -476,23 +476,28 @@ body.is-resizing {
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0 1rem 0 0.5rem;
+    /* Left padding matches the open drawer's (0.75rem), so the logo mark
+       lines up with the nav icons that slide in below it. */
+    padding: 0 1rem 0 0.75rem;
     border-right: 0;
     border-bottom: 1px solid var(--line);
 }
 
-/* The logo is a button now. */
+/* The logo is a button: it opens the drawer (mobile) or collapses the rail (desktop).
+   Its padding, invisible left border and gap copy .nav-links a, so the mark's
+   left edge sits exactly above the nav icons. */
 .logo {
     position: relative;
     z-index: 2; /* stays above the open drawer */
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.75rem;
     min-width: 48px;
     min-height: 48px;
-    padding: 0 0.5rem;
+    padding: 0 0.9rem;
     background: none;
     border: 0;
+    border-left: 3px solid transparent;
     border-radius: var(--radius-lg);
     color: var(--ink);
     line-height: 1;
@@ -501,22 +506,78 @@ body.is-resizing {
     -webkit-tap-highlight-color: transparent;
 }
 
+/* The mark is a square window onto the swirl image. */
 .logo-mark {
-    display: grid;
-    place-items: center;
+    position: relative;
+    display: block;
     flex: none;
-    color: var(--accent);
-    transition: transform 0.6s var(--ease-spring);
+    width: 32px;
+    height: 32px;
+    overflow: hidden; /* crops away the PNG's empty canvas */
+    color: var(--accent); /* used by the fallback SVG */
+    transition: transform 0.2s var(--ease-out);
 }
 
-.logo-mark svg {
-    width: 30px;
-    height: 30px;
+/* The PNG is 1536×1024, but the swirl only fills a ~695px square whose
+   top-left corner is at (416, 181); everything else is transparent.
+   These percentages (of the mark's size) blow the image up so that square
+   fills the mark exactly, at any mark size:
+     width 1536/695 = 221%   height 1024/695 = 147.3%
+     left  416/695 = 59.9%   top    181/695 = 26%                      */
+.logo-img {
+    position: absolute;
+    top: -26%;
+    left: -59.9%;
+    width: 221%;
+    max-width: none;
+    height: 147.3%;
 }
 
-/* The logo is the toggle indicator: it turns a quarter-turn when open. */
-.logo[aria-expanded="true"] .logo-mark {
-    transform: rotate(90deg);
+.logo-fallback {
+    display: none;
+    width: 100%;
+    height: 100%;
+}
+
+/* shared.js adds .logo--fallback if the image fails, so the button never looks empty. */
+.logo--fallback .logo-img {
+    display: none;
+}
+
+.logo--fallback .logo-fallback {
+    display: block;
+}
+
+.logo:hover .logo-mark,
+.logo:focus-visible .logo-mark {
+    transform: scale(1.05);
+}
+
+/* The wordmark matches the page headings' typeface. */
+.logo-text {
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+}
+
+/* Mobile only: a small chevron says "this opens a menu" and flips when it's open. */
+.logo-chevron {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-left: -0.35rem; /* sit closer to the word than the full gap */
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.25s var(--ease-out);
+}
+
+.logo[aria-expanded="true"] .logo-chevron {
+    transform: rotate(180deg);
 }
 
 .profile-btn {
@@ -1011,6 +1072,16 @@ div.search-bar > button {
         white-space: nowrap;
     }
 
+    .logo-mark {
+        width: 36px;
+        height: 36px;
+    }
+
+    /* On desktop the logo collapses the rail, so it needs no menu hint. */
+    .logo-chevron {
+        display: none;
+    }
+
     .navbar {
         position: static;
         flex: 1;
@@ -1061,7 +1132,8 @@ div.search-bar > button {
         clip-path: inset(50%);
     }
 
-    body[data-rail="collapsed"] .nav-links a {
+    body[data-rail="collapsed"] .nav-links a,
+    body[data-rail="collapsed"] .logo {
         justify-content: center;
         padding-inline: 0;
     }
@@ -1077,36 +1149,6 @@ div.search-bar > button {
 }
 
 /* Reduced motion: see the html[data-motion] rules at the end of this file. */
-
-/* ---------- Dashboard logo (top right on wide screens) ---------- */
-
-.dashboard {
-    position: relative;
-}
-
-.dashboard-logo {
-    display: block;
-    width: 72px;
-    height: auto;
-    margin: 0 0 1rem auto; /* mobile: sits above the heading, pushed right */
-    object-fit: contain;
-}
-
-@media (min-width: 800px) {
-    .dashboard-logo {
-        position: absolute;
-        top: 0;
-        right: 0;
-        width: clamp(96px, 12vw, 140px);
-        margin: 0;
-    }
-
-    /* keep the heading and intro text from running under the logo */
-    .dashboard > h1,
-    .dashboard > p {
-        padding-right: calc(clamp(96px, 12vw, 140px) + 1.5rem);
-    }
-}
 
 /* ==========================================================================
    OmniPlay — multi-page + cover lookup additions
@@ -1138,6 +1180,11 @@ html[data-motion="reduce"] .navbar {
 html[data-motion="reduce"] .navbar[data-state="open"] {
     opacity: 1;
     transition: opacity 0.15s linear, visibility 0s !important;
+}
+
+/* The logo mark stays still on hover/focus (the focus ring still shows). */
+html[data-motion="reduce"] .logo .logo-mark {
+    transform: none;
 }
 
 html[data-motion="reduce"] .navbar.is-dragging {
@@ -1176,12 +1223,6 @@ html[data-motion="reduce"] .scrim[data-state="open"] {
    the browser's built-in [hidden] { display: none } and show hidden things. */
 [hidden] {
     display: none !important;
-}
-
-/* ---------- Pages without the dashboard logo ---------- */
-.dashboard--plain > h1,
-.dashboard--plain > p {
-    padding-right: 0; /* same specificity as the logo rule, but later, so it wins */
 }
 
 /* ---------- Shared bits ---------- */
@@ -2642,5 +2683,115 @@ html[data-motion="reduce"] .game-card .card-body {
     .details-facts {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 0.75rem 1.5rem;
+    }
+}
+
+/* ==========================================================================
+   Smoother sidebar transitions
+   Desktop rail: the icons never move. Everything sits in one column centred
+   38px from the left edge (half the 76px rail), in both states, so the panel
+   just slides its right edge in or out over still icons. The labels fade and
+   slide instead of vanishing, and the logo swirl does one full spin.
+   Mobile drawer: the page behind it blurs as the scrim fades in.
+   Reduced motion: the html[data-motion="reduce"] rules above switch all of
+   this off (a full 360° spin ends where it started, so nothing looks odd).
+   ========================================================================== */
+:root {
+    /* Fast start, long gentle settle: feels like the panel glides to a stop. */
+    --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (min-width: 800px) {
+    body {
+        transition: --sidebar-w 0.5s var(--ease-glide);
+    }
+
+    /* Same side padding open or collapsed, so nothing shifts sideways.
+       Icon centre: 12px padding + 3px border + 12px padding + 11px (half icon) = 38px. */
+    .sidebar,
+    body[data-rail="collapsed"] .sidebar {
+        padding-inline: 0.75rem;
+    }
+
+    .nav-links a,
+    body[data-rail="collapsed"] .nav-links a {
+        justify-content: flex-start;
+        padding-inline: 0.75rem;
+        overflow: hidden; /* the faded label never peeks out of the rail */
+    }
+
+    /* Logo centre: 12px + 3px border + 5px padding + 18px (half the 36px mark) = 38px. */
+    .logo,
+    body[data-rail="collapsed"] .logo {
+        justify-content: flex-start;
+        padding: 0 0.75rem 0 5px;
+    }
+
+    /* Round buttons: 12px + 2px margin + 24px (half of 48px) = 38px. */
+    .theme-toggle,
+    .profile-btn,
+    body[data-rail="collapsed"] .theme-toggle,
+    body[data-rail="collapsed"] .profile-btn {
+        align-self: flex-start;
+        margin-left: 2px;
+    }
+
+    /* Labels stay in the layout (and in the accessibility tree) and only fade.
+       This undoes the old "clip to 1px" rule, which made them pop out instantly. */
+    .nav-label,
+    .logo-text,
+    body[data-rail="collapsed"] .nav-label,
+    body[data-rail="collapsed"] .logo-text {
+        position: static;
+        width: auto;
+        height: auto;
+        overflow: visible;
+        clip-path: none;
+    }
+
+    /* Expanding: the panel grows first, then labels drift in one after another
+       (--i is each link's position, set by shared.js). */
+    .nav-label,
+    .logo-text {
+        opacity: 1;
+        transform: none;
+        filter: none;
+        transition: opacity 0.3s ease calc(120ms + var(--i, 0) * 35ms),
+            transform 0.4s var(--ease-glide) calc(120ms + var(--i, 0) * 35ms),
+            filter 0.3s ease calc(120ms + var(--i, 0) * 35ms);
+    }
+
+    /* The wordmark leads the way, just ahead of the first link. */
+    .logo-text {
+        --i: -1;
+    }
+
+    /* Collapsing: labels leave quickly and all together, before the edge reaches them. */
+    body[data-rail="collapsed"] .nav-label,
+    body[data-rail="collapsed"] .logo-text {
+        opacity: 0;
+        transform: translate3d(-8px, 0, 0);
+        filter: blur(3px);
+        transition: opacity 0.15s ease, transform 0.2s ease, filter 0.15s ease;
+    }
+
+    /* One full spin of the swirl as the rail moves. It uses the separate
+       `rotate` property so it doesn't fight the hover `transform: scale()`. */
+    .logo-mark {
+        rotate: 0deg;
+        transition: transform 0.2s var(--ease-out), rotate 0.6s var(--ease-glide);
+    }
+
+    body[data-rail="collapsed"] .logo-mark {
+        rotate: -360deg;
+    }
+}
+
+/* Mobile drawer: blur the page behind the scrim (where supported). The blur
+   fades in and out with the scrim's opacity. */
+@supports (backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px)) {
+    .scrim {
+        -webkit-backdrop-filter: blur(4px);
+        backdrop-filter: blur(4px);
     }
 }

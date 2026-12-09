@@ -41,13 +41,20 @@
         <button type="button" class="logo" aria-expanded="false" aria-controls="site-nav"
             aria-label="OmniPlay, toggle navigation menu">
             <span class="logo-mark" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                    stroke-linejoin="round" focusable="false">
+                <img class="logo-img" src="styles/images/omniplay_main_logo.png" alt="" width="1536" height="1024"
+                    decoding="async">
+                <!-- Fallback mark: shared.js shows it only if the swirl image fails to load. -->
+                <svg class="logo-fallback" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" focusable="false">
                     <circle cx="12" cy="12" r="10"></circle>
                     <path d="M10 8.5v7l6-3.5z" fill="currentColor"></path>
                 </svg>
             </span>
             <span class="logo-text">OmniPlay</span>
+            <!-- Mobile only: hints that the logo opens the menu; turns over when the drawer is open. -->
+            <svg class="logo-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="m6 9 6 6 6-6"></path>
+            </svg>
         </button>
 
         <nav class="navbar" id="site-nav" aria-label="Main">
@@ -68,7 +75,7 @@
     <div class="scrim" aria-hidden="true"></div>
 
     <main id="main-content" tabindex="-1">
-        <div class="dashboard dashboard--plain">
+        <div class="dashboard">
             <h1 data-enter>About OmniPlay</h1>
             <p data-enter>OmniPlay keeps track of the games you own across every platform, so you can see at a glance what you're playing, what you've finished and what's waiting in your backlog.</p>
 

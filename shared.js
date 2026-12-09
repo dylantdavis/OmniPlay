@@ -400,9 +400,18 @@
       els.skip = h('a', { class: 'skip-link', href: `#${els.main.id}`, text: 'Skip to main content' });
       document.body.prepend(els.skip);
     }
-    // A missing logo image is hidden instead of showing a broken-image icon.
-    const dashLogo = document.querySelector('.dashboard-logo');
-    if (dashLogo) dashLogo.addEventListener('error', () => dashLogo.remove(), { once: true });
+    watchLogoImage();
+  }
+
+  /** If the swirl logo can't load, show the SVG play-button mark instead. */
+  function watchLogoImage() {
+    const img = document.querySelector('.sidebar .logo-img');
+    if (!img) return;
+    const useFallback = () => { const btn = img.closest('.logo'); if (btn) btn.classList.add('logo--fallback'); };
+    // This script is deferred, so the image may have failed before we got here:
+    // "complete" with no width means it already broke. Otherwise, wait for an error.
+    if (img.complete && img.naturalWidth === 0) useFallback();
+    else img.addEventListener('error', useFallback, { once: true });
   }
 
   /** Where focus goes when the thing that had it disappears (a toast, a card…). */
