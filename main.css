@@ -2937,6 +2937,9 @@ html[data-motion="reduce"] .game-card .card-body {
 
 .details-inner {
     display: grid;
+    /* One column that never grows past the dialog, so the sideways-scrolling
+       "More like this" row scrolls instead of widening everything. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 1.25rem;
     padding: 1.25rem;
 }
@@ -3115,6 +3118,154 @@ html[data-motion="reduce"] .game-card .card-body {
     .details-facts {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 0.75rem 1.5rem;
+    }
+}
+
+/* ---------- "More like this" (inside the details dialog) ----------
+   Small screens: one row that scrolls sideways and snaps to each card.
+   From 560px: the cards wrap onto as many rows as they need.            */
+.details-similar {
+    display: grid;
+    gap: 0.6rem;
+    min-width: 0; /* lets the row scroll instead of widening the dialog */
+}
+
+.details-similar h3 {
+    margin: 0;
+    font-size: 1.05rem;
+}
+
+.similar-row {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 0.35rem;
+    /* Room for the focus rings of the buttons inside, which the scroll box
+       would otherwise clip. The negative margin keeps the cards lined up
+       with the heading; it stays inside the dialog's own padding. */
+    padding: 0.35rem;
+    margin: -0.35rem;
+    border-radius: var(--radius-sm);
+}
+
+.similar-row:focus-visible {
+    outline: var(--focus-w) solid var(--mint);
+    outline-offset: 0;
+}
+
+.similar-list {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 9rem;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.similar-card {
+    /* position: relative keeps the card's .sr-only text (absolutely
+       positioned) inside the scrolling row. Without it, that text belongs to
+       the dialog and widens it, even though the row itself scrolls. */
+    position: relative;
+    display: grid;
+    grid-template-rows: auto auto auto 1fr;
+    gap: 0.35rem;
+    padding: 0.5rem;
+    scroll-snap-align: start;
+    background: var(--raised);
+    border: var(--border-w) solid var(--line);
+    border-radius: var(--radius-sm);
+}
+
+.similar-cover {
+    position: relative;
+    display: block;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+}
+
+.similar-cover .card-fallback {
+    font-size: 1.75rem;
+}
+
+.similar-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.similar-name {
+    margin: 0;
+    font-weight: 600;
+    font-size: 0.9rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    /* At most two lines, so every card in the row lines up. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+}
+
+.similar-year {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.similar-action {
+    align-self: end;
+}
+
+.similar-add {
+    width: 100%;
+    padding: 0 0.5rem;
+    font-size: 0.85rem;
+}
+
+.similar-owned {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-height: 44px;
+    color: var(--ink);
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+.similar-owned .btn-icon {
+    width: 18px;
+    height: 18px;
+    stroke-width: 2.4;
+    color: var(--done);
+}
+
+/* Loading placeholders reuse the .shimmer-line bars from the details shimmer. */
+.similar-card.is-placeholder .similar-cover {
+    height: auto;
+    border-radius: var(--radius-sm);
+}
+
+.similar-card.is-placeholder .shimmer-line.is-short {
+    width: 45%;
+}
+
+@media (min-width: 560px) {
+    .similar-row {
+        overflow-x: visible;
+        scroll-snap-type: none;
+    }
+
+    .similar-list {
+        grid-auto-flow: row;
+        grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
     }
 }
 

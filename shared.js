@@ -41,6 +41,7 @@
     gamesBackup: 'omniplay.games.backup.v1', // copy of unreadable data, never overwritten silently
     rail: 'omniplay.rail.v1',
     igdbCache: 'omniplay.igdbCache.v1',
+    similarCache: 'omniplay.similarCache.v1', // "More like this" lists, by IGDB id, kept 7 days
     seedCovers: 'omniplay.seedCovers.v1',
     motion: 'omniplay.motion.v1',
     theme: 'omniplay.theme.v1', // colour family: midnight, arcade, forest, ocean, sunset, contrast
@@ -501,8 +502,42 @@
   /** Where focus goes when the thing that had it disappears (a toast, a card…). */
   function setFocusFallback(el) { focusFallbackEl = el || null; }
   function focusFallback() {
+    // While a dialog hosts the toasts (see hostOverlays), the page behind it
+    // is inert and can't take focus, so focus stays inside that dialog.
+    const hosted = overlayHost && overlayHost.fallback ? overlayHost.fallback() : null;
+    if (hosted && hosted.isConnected) { hosted.focus({ preventScroll: true }); return; }
     const target = (focusFallbackEl && focusFallbackEl.isConnected) ? focusFallbackEl : els.main;
     if (target) target.focus({ preventScroll: true });
+  }
+
+  /* ---------- Toasts and announcements inside a modal dialog ----------
+     showModal() makes everything OUTSIDE the dialog inert: it can't be
+     clicked, and screen readers stop reading it. The toast region and the
+     live region normally sit at the end of <body>, so an Undo toast shown
+     while a dialog is open would be unclickable, and announcements might be
+     silent. A dialog that shows toasts therefore borrows both regions while
+     it is open (hostOverlays(dialog, fallback)) and gives them back when it
+     closes (hostOverlays(null)). The toast region is position: fixed, so it
+     still appears in the same corner of the screen.
+     fallback() returns the element that gets focus when a focused toast
+     closes, because the usual fallback (<main>) is inert at that moment.   */
+  let overlayHost = null;   // { container, fallback } while a dialog has borrowed them
+  let overlayHome = null;   // where the regions live normally: { parent, next }
+
+  function hostOverlays(container, fallback = null) {
+    const regions = [els.live, els.toasts].filter(Boolean);
+    if (!regions.length) return;
+    if (!overlayHome) overlayHome = { parent: regions[0].parentNode, next: regions[regions.length - 1].nextSibling };
+    if (container) {
+      overlayHost = { container, fallback };
+      container.append(...regions);
+      return;
+    }
+    overlayHost = null;
+    const { parent, next } = overlayHome;
+    if (!parent || !parent.isConnected) { document.body.append(...regions); return; }
+    // insertBefore(node, null) appends, so a missing "next" is fine.
+    regions.forEach((el) => parent.insertBefore(el, next && next.parentNode === parent ? next : null));
   }
 
   /* ---------- Screen reader announcer ----------
@@ -970,15 +1005,19 @@
      browser asks OUR Cloudflare Worker, and the Worker asks IGDB:
 
        browser --?search=Hades--> Worker --(secret token)--> IGDB
+       browser --?similar=1942--> Worker --(secret token)--> IGDB
 
-     The Worker answers { results: [{ id, name, cover, releaseDate, summary,
+     ?search=TITLE finds games by name; ?similar=IGDB_ID lists up to 10
+     games like that one ("More like this" in the details dialog). Both
+     answer { results: [{ id, name, cover, releaseDate, summary,
      developers, publishers, genres, platforms }] }. Every field is checked
      again here before it is used, because it comes from outside the app.
 
      Safety rules:
        - 8-second timeout (AbortController)
        - one request per title at a time (a second click reuses the first)
-       - results cached by lower-case title in localStorage
+       - search results cached by lower-case title in localStorage;
+         similar games cached by IGDB id for 7 days
        - never throws: always resolves to { ok, results } or { ok: false, error }
      The Worker only answers pages from the origins it allows (CORS). From any
      other address the browser blocks the reply, which shows up as 'network'.
@@ -988,6 +1027,9 @@
     const TIMEOUT_MS = 8000;
     const CACHE_LIMIT = 40;  // summaries are long, so only the newest 40 titles are kept
     const MAX_RESULTS = 5;
+    const SIMILAR_MAX = 10;
+    const SIMILAR_TTL_MS = 7 * 24 * 60 * 60 * 1000; // reuse a "More like this" list for 7 days
+    const SIMILAR_CACHE_LIMIT = 30;
 
     // Short messages for the inline status line in the details dialog.
     const ERROR_TEXT = {
@@ -1019,26 +1061,84 @@
         developers: data.cleanNameList(r.developers),
         publishers: data.cleanNameList(r.publishers),
         genres: data.cleanNameList(r.genres),
+        // IGDB's own platform names ("PlayStation 5", "Nintendo Switch"…).
+        // toPlatforms() turns them into OmniPlay's six when a game is added.
+        platforms: data.cleanNameList(r.platforms),
       };
     }
 
-    /* ---------- Lookup cache: { "hades": { r: [results], t: savedAt } } ---------- */
-    function readCache() {
+    /* ---------- IGDB platform names -> OmniPlay platforms ----------
+       IGDB names hundreds of systems; OmniPlay has six. Each rule is tried
+       in order and the FIRST that matches wins, which is why Mobile comes
+       first ("Windows Phone" is a phone, not a PC) and why "PC Engine" (an
+       old NEC console) is kept out of PC. Systems that match no rule are
+       ignored when the game is on at least one known platform; a game with
+       none at all gets ['Other'] (sanitizeGame() does that). */
+    const PLATFORM_RULES = [
+      ['Mobile', /\b(ios|android|iphone|ipad|windows phone|windows mobile)\b/i],
+      ['PlayStation', /playstation|\bps ?vita\b|\bpsp\b/i],
+      ['Xbox', /xbox/i],
+      ['Switch', /\bswitch\b/i],
+      ['PC', /^pc\b(?! engine)|windows|\bmac\b|macos|linux|\bdos\b/i],
+    ];
+
+    function toPlatforms(names) {
+      const found = new Set();
+      (Array.isArray(names) ? names : []).forEach((name) => {
+        const rule = PLATFORM_RULES.find(([, pattern]) => pattern.test(name));
+        if (rule) found.add(rule[0]);
+      });
+      return PLATFORMS.filter((p) => found.has(p)); // [] becomes ['Other'] in sanitizeGame()
+    }
+
+    /** The fields for a NEW game built from one result (used by "More like this"). */
+    function toGameFields(result, status = 'backlog') {
+      return {
+        title: result.name,
+        platforms: toPlatforms(result.platforms),
+        status,
+        cover: result.cover,
+        igdbId: result.id,
+        releaseDate: result.releaseDate,
+        developers: result.developers,
+        publishers: result.publishers,
+        genres: result.genres,
+        summary: result.summary,
+      };
+    }
+
+    /** The library game that IS this result: same IGDB id, or the same title ignoring case. */
+    function findOwned(result) {
+      if (!result) return null;
+      // Saved titles are cut at 80 characters, so compare the same length.
+      const want = cacheKeyFor(result.name.slice(0, 80));
+      return data.all().find((g) => g.igdbId === result.id || cacheKeyFor(g.title) === want) || null;
+    }
+
+    /* ---------- Caches ----------
+       Search:  omniplay.igdbCache.v1    { "hades": { r: [results], t: savedAt } }
+       Similar: omniplay.similarCache.v1 { "1942":  { r: [results], t: savedAt } }
+       Both use the same two helpers. */
+    function readCacheFrom(key) {
       try {
-        const obj = JSON.parse(storage.get(KEYS.igdbCache) || '{}');
+        const obj = JSON.parse(storage.get(key) || '{}');
         return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
       } catch (_) {
         return {}; // bad JSON: start an empty cache
       }
     }
 
-    function writeCache(cache) {
+    /** Save a cache, keeping only the newest `limit` entries. */
+    function writeCacheTo(key, cache, limit) {
       let entries = Object.entries(cache);
-      if (entries.length > CACHE_LIMIT) {
-        entries = entries.sort((a, b) => ((b[1] && b[1].t) || 0) - ((a[1] && a[1].t) || 0)).slice(0, CACHE_LIMIT);
+      if (entries.length > limit) {
+        entries = entries.sort((a, b) => ((b[1] && b[1].t) || 0) - ((a[1] && a[1].t) || 0)).slice(0, limit);
       }
-      storage.set(KEYS.igdbCache, JSON.stringify(Object.fromEntries(entries))); // storage full? it just isn't cached
+      storage.set(key, JSON.stringify(Object.fromEntries(entries))); // storage full? it just isn't cached
     }
+
+    const readCache = () => readCacheFrom(KEYS.igdbCache);
+    const writeCache = (cache) => writeCacheTo(KEYS.igdbCache, cache, CACHE_LIMIT);
 
     function getCached(title) {
       const entry = readCache()[cacheKeyFor(title)];
@@ -1046,11 +1146,13 @@
       return entry.r.map(cleanResult).filter(Boolean); // re-check: storage can be edited by hand
     }
 
-    /* ---------- One HTTP request ---------- */
-    async function request(title) {
+    /* ---------- One HTTP request ----------
+       param is 'search' (value: a title) or 'similar' (value: an IGDB id);
+       max is how many results to keep. */
+    async function request(param, value, max = MAX_RESULTS) {
       if (navigator.onLine === false) return { ok: false, error: 'offline' };
       const url = new URL(ENDPOINT);
-      url.searchParams.set('search', title);
+      url.searchParams.set(param, value);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
       try {
@@ -1061,7 +1163,7 @@
         let body;
         try { body = await res.json(); } catch (_) { return { ok: false, error: 'server' }; }
         const list = body && Array.isArray(body.results) ? body.results : [];
-        return { ok: true, results: list.map(cleanResult).filter(Boolean).slice(0, MAX_RESULTS) };
+        return { ok: true, results: list.map(cleanResult).filter(Boolean).slice(0, max) };
       } catch (err) {
         // Timeout, no connection or a CORS refusal. None of them are bugs, so nothing is logged.
         if (err && err.name === 'AbortError') return { ok: false, error: 'timeout' };
@@ -1084,7 +1186,7 @@
         if (cached) return Promise.resolve({ ok: true, results: cached, fromCache: true });
       }
       if (inflight.has(key)) return inflight.get(key);
-      const promise = request(clean)
+      const promise = request('search', clean)
         .then((result) => {
           if (result.ok && result.results.length) {
             const cache = readCache();
@@ -1095,6 +1197,46 @@
         })
         .finally(() => inflight.delete(key));
       inflight.set(key, promise);
+      return promise;
+    }
+
+    /* ---------- "More like this" ---------- */
+    const similarInflight = new Map();
+
+    /** A saved list younger than 7 days, or null. An empty list counts: "none found" is an answer too. */
+    function getSimilarCached(igdbId) {
+      const entry = readCacheFrom(KEYS.similarCache)[String(igdbId)];
+      if (!entry || !Array.isArray(entry.r) || !Number.isFinite(entry.t)) return null;
+      const age = Date.now() - entry.t;
+      if (age < 0 || age > SIMILAR_TTL_MS) return null; // expired (or the clock was changed)
+      return entry.r.map(cleanResult).filter((r) => r && r.id !== igdbId).slice(0, SIMILAR_MAX);
+    }
+
+    /**
+     * Games like the one with this IGDB id. Same rules as search(): cached,
+     * one request per id at a time, never throws. useCache: false (Retry)
+     * skips the cache. Resolves to { ok, results, fromCache } or { ok: false, error }.
+     */
+    function similar(igdbId, { useCache = true } = {}) {
+      if (!Number.isSafeInteger(igdbId) || igdbId <= 0) return Promise.resolve({ ok: false, error: 'none' });
+      if (useCache) {
+        const cached = getSimilarCached(igdbId);
+        if (cached) return Promise.resolve({ ok: true, results: cached, fromCache: true });
+      }
+      if (similarInflight.has(igdbId)) return similarInflight.get(igdbId);
+      // One extra, so that dropping the game itself (it is never "like
+      // itself") still leaves up to 10.
+      const promise = request('similar', String(igdbId), SIMILAR_MAX + 1)
+        .then((result) => {
+          if (!result.ok) return result;
+          const results = result.results.filter((r) => r.id !== igdbId).slice(0, SIMILAR_MAX);
+          const cache = readCacheFrom(KEYS.similarCache);
+          cache[String(igdbId)] = { r: results, t: Date.now() };
+          writeCacheTo(KEYS.similarCache, cache, SIMILAR_CACHE_LIMIT);
+          return { ok: true, results, fromCache: false };
+        })
+        .finally(() => similarInflight.delete(igdbId));
+      similarInflight.set(igdbId, promise);
       return promise;
     }
 
@@ -1273,7 +1415,8 @@
     }
 
     return {
-      search, bestMatch, applyResult, errorText, clearCache, getCached,
+      search, similar, getSimilarCached, bestMatch, applyResult, errorText, clearCache, getCached,
+      toPlatforms, toGameFields, findOwned,
       autoFill, fillMissing, maybeAutoFill, needsLookup, isFetchedCover,
       readCacheRaw: () => storage.get(KEYS.igdbCache),
       restoreCache: (raw) => { if (raw) storage.set(KEYS.igdbCache, raw); },
@@ -2291,7 +2434,9 @@
           shimmer and asks IGDB, then SAVES the details onto the game so the
           lookup never happens again for it,
        3. "Not the right game?" lists up to 5 matches as radio buttons;
-          picking one replaces the saved details.
+          picking one replaces the saved details,
+       4. once the game has an igdbId, "More like this" lists up to 10
+          similar games, each with an "Add to Backlog" button.
      All text goes in with textContent (through h()), never innerHTML.       */
   const details = (() => {
     const ui = {};
@@ -2303,6 +2448,10 @@
     let matches = [];       // results for "Not the right game?"
     let matchLoading = false;
     let announceTimer = 0;
+    // "More like this". similarFor is the IGDB id the row was loaded for (null:
+    // nothing loaded yet); similarSeq works like loadSeq, so an answer that
+    // arrives after the dialog closed or moved to another game is ignored.
+    const similar = { forId: null, seq: 0, results: [], timer: 0 };
 
     /* ----- Formatting ----- */
     function formatDate(date, opts, timeZone) {
@@ -2360,6 +2509,17 @@
       ui.matches = h('fieldset', { id: 'details-matches', class: 'cover-results', hidden: true },
         h('legend', { text: 'Choose the right game' }), ui.matchList);
 
+      // "More like this": heading, a status line (empty / error + Retry), and
+      // the row. The row is a scrollable region, so it gets tabindex="0":
+      // keyboard users can focus it and scroll it with the arrow keys.
+      ui.similarMessage = h('p', { class: 'details-message' });
+      ui.similarRetry = h('button', { type: 'button', class: 'btn btn-secondary', text: 'Retry' });
+      ui.similarNotice = h('div', { class: 'details-notice', hidden: true }, ui.similarMessage, ui.similarRetry);
+      ui.similarList = h('ul', { class: 'similar-list' });
+      ui.similarRow = h('div', { class: 'similar-row', role: 'region', tabindex: '0' }, ui.similarList);
+      ui.similar = h('section', { class: 'details-similar', 'aria-labelledby': 'details-similar-title', hidden: true },
+        h('h3', { id: 'details-similar-title', text: 'More like this' }), ui.similarNotice, ui.similarRow);
+
       ui.edit = h('button', { type: 'button', class: 'btn btn-secondary', 'aria-haspopup': 'dialog', text: 'Edit' });
       ui.close = h('button', { type: 'button', class: 'btn btn-primary', text: 'Close' });
 
@@ -2371,6 +2531,7 @@
               h('div', { class: 'details-badges' }, ui.status, ui.favorite))),
           ui.body,
           h('div', { class: 'details-match' }, ui.matchBtn, ui.matchStatus, ui.matches),
+          ui.similar,
           // IGDB asks for a visible credit wherever its data is shown.
           h('p', { class: 'details-credit' }, 'Game data from ', h('a', { href: 'https://www.igdb.com', text: 'IGDB.com' })),
           h('div', { class: 'dialog-actions' }, ui.edit, ui.close)));
@@ -2384,12 +2545,20 @@
       ui.retry.addEventListener('click', () => load());
       ui.matchBtn.addEventListener('click', toggleMatches);
       ui.matchList.addEventListener('change', onPickMatch);
-      // Data changed (a lookup saved, another tab edited or deleted the game): refresh or close.
+      ui.similarRetry.addEventListener('click', () => {
+        const game = data.find(gameId);
+        if (game && game.igdbId) loadSimilar(game, { useCache: false });
+      });
+      ui.similarList.addEventListener('click', onSimilarClick); // one listener for every card
+      // Data changed (a lookup saved, another tab edited or deleted the game,
+      // a "More like this" game was added or undone): refresh or close.
       on('games', () => {
         if (!ui.dialog.open) return;
         const game = data.find(gameId);
-        if (game) renderGame(game);
-        else ui.dialog.close();
+        if (!game) { ui.dialog.close(); return; }
+        renderGame(game);
+        // While the details are still loading, load() starts "More like this" itself when it finishes.
+        if (!ui.body.hasAttribute('aria-busy')) syncSimilar(game);
       });
 
       document.body.append(ui.dialog);
@@ -2496,8 +2665,8 @@
       }
       matches = result.results;
       const saved = data.find(id);
-      if (saved) renderGame(saved);
       announce('Details loaded');
+      if (saved) { renderGame(saved); syncSimilar(saved); } // details are ready: "More like this" may start
     }
 
     /* ----- "Not the right game?" ----- */
@@ -2572,6 +2741,208 @@
       announceTimer = setTimeout(() => announce(`Details updated to ${result.name}`), 500);
     }
 
+    /* ----- "More like this" -----
+       Flow: syncSimilar(game) decides what to do whenever the dialog shows a
+       game (on open, after a lookup, after any data change):
+         - no igdbId          -> the whole section is hidden
+         - same igdbId as now -> only the Add / "In your library" parts change
+         - a new igdbId       -> loadSimilar(): saved list, or shimmer + request
+       Every card's button is handled by ONE click listener on the <ul>. */
+
+    /** Short inline text for a failed request (the toasts are for background jobs). */
+    const similarError = (kind) => (kind === 'offline'
+      ? "You're offline, so similar games can't be loaded right now."
+      : igdb.errorText(kind));
+
+    function setSimilarNotice(text, withRetry = false) {
+      ui.similarMessage.textContent = text || '';
+      ui.similarRetry.hidden = !withRetry;
+      ui.similarNotice.hidden = !text;
+      ui.similarRow.hidden = Boolean(text); // a message replaces the row
+    }
+
+    /** Forget everything about the row and hide it. Also makes any request still running stale. */
+    function hideSimilar() {
+      similar.seq += 1;
+      clearTimeout(similar.timer);
+      similar.forId = null;
+      similar.results = [];
+      ui.similarList.replaceChildren(); // removing the placeholders also ends their endless shimmer
+      ui.similarRow.removeAttribute('aria-busy');
+      setSimilarNotice('');
+      ui.similar.hidden = true;
+    }
+
+    function syncSimilar(game) {
+      if (!game.igdbId) { hideSimilar(); return; }
+      ui.similarRow.setAttribute('aria-label', `Games similar to ${game.title}`);
+      if (similar.forId === game.igdbId) { refreshOwned(); return; }
+      // First load for this dialog: right away. A different match picked in
+      // "Not the right game?": the arrow keys pick as they move, so wait until
+      // they settle instead of sending a request for every step.
+      loadSimilar(game, { delay: similar.forId === null ? 0 : 600 });
+    }
+
+    /** Four grey cards with a moving sheen. With reduced motion animate() skips the sheen. */
+    function showSimilarPlaceholders() {
+      ui.similarRow.setAttribute('aria-busy', 'true');
+      ui.similarList.replaceChildren(...[0, 1, 2, 3].map((i) => {
+        const card = h('li', { class: 'similar-card is-placeholder', 'aria-hidden': 'true' },
+          h('span', { class: 'similar-cover shimmer-line' }),
+          h('span', { class: 'shimmer-line' }),
+          h('span', { class: 'shimmer-line is-short' }));
+        card.querySelectorAll('.shimmer-line').forEach((bar) => {
+          animate(bar, [{ backgroundPosition: '100% 0' }, { backgroundPosition: '-100% 0' }],
+            { duration: 1400, delay: i * 80, iterations: Infinity, easing: 'linear', fill: 'none' });
+        });
+        return card;
+      }));
+    }
+
+    async function loadSimilar(game, { useCache = true, delay = 0 } = {}) {
+      const { igdbId } = game;
+      const seq = ++similar.seq;
+      clearTimeout(similar.timer);
+      // Retry is about to disappear: if it had focus, keep focus in this section.
+      const retryHadFocus = ui.similarNotice.contains(document.activeElement);
+      similar.forId = igdbId;
+      similar.results = [];
+      ui.similar.hidden = false;
+      setSimilarNotice('');
+      if (retryHadFocus) ui.similarRow.focus({ preventScroll: true });
+
+      // A list saved in the last 7 days shows at once: no shimmer, no "Loading".
+      const cached = useCache ? igdb.getSimilarCached(igdbId) : null;
+      let result = cached ? { ok: true, results: cached } : null;
+      if (!result) {
+        showSimilarPlaceholders();
+        announce('Loading similar games');
+        if (delay) await sleep(delay);
+        if (seq !== similar.seq) return; // another match was picked during the wait
+        // igdb.similar() reuses a request already running for the same id.
+        result = await igdb.similar(igdbId, { useCache });
+      }
+
+      // Stale? The dialog closed, opened another game, or this game's match changed.
+      const current = data.find(gameId);
+      if (seq !== similar.seq || !ui.dialog.open || !current || current.igdbId !== igdbId) return;
+
+      ui.similarRow.removeAttribute('aria-busy');
+      if (!result.ok) {
+        ui.similarList.replaceChildren();
+        const message = similarError(result.error);
+        setSimilarNotice(message, true);
+        announce(`Couldn't load similar games. ${message}`);
+        return;
+      }
+      if (!result.results.length) {
+        ui.similarList.replaceChildren();
+        setSimilarNotice('No similar games found.');
+        announce('No similar games found');
+        return;
+      }
+      similar.results = result.results;
+      renderSimilar();
+      announce(plural(result.results.length, 'similar game'));
+    }
+
+    function renderSimilar() {
+      const cards = similar.results.map(similarCard);
+      ui.similarList.replaceChildren(...cards);
+      ui.similarRow.scrollLeft = 0;
+      // Short stagger: each card starts 45ms after the one before it. With
+      // reduced motion, animate() keeps only the fade and drops the delay.
+      cards.forEach((card, i) => {
+        animate(card, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+          { duration: 220, delay: i * 45 });
+      });
+    }
+
+    function similarCard(r) {
+      // Same idea as the game cards: gradient + initials underneath, the cover on top.
+      const cover = h('div', { class: 'similar-cover', 'aria-hidden': 'true' },
+        h('div', { class: `card-fallback hue-${hashString(r.name) % 4}`, text: initials(r.name) }));
+      if (r.cover) {
+        const img = h('img', { class: 'similar-img', alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', src: r.cover });
+        img.addEventListener('error', () => img.remove(), { once: true }); // broken link: the initials show
+        cover.append(img);
+      }
+      const year = r.year
+        ? h('p', { class: 'similar-year' }, h('span', { class: 'sr-only', text: 'Released ' }), r.year)
+        : h('p', { class: 'similar-year', text: 'Release year unknown' });
+      return h('li', { class: 'similar-card', dataset: { igdbId: String(r.id) } },
+        cover,
+        h('p', { class: 'similar-name', text: r.name }),
+        year,
+        h('div', { class: 'similar-action' }, similarAction(r)));
+    }
+
+    /** "Add to Backlog", or "In your library" (icon + words) when it's already there. */
+    function similarAction(r) {
+      if (igdb.findOwned(r)) {
+        // tabindex="-1": not a Tab stop, but focus can be parked here after
+        // the button it replaces is pressed, so keyboard users don't lose their place.
+        return h('span', { class: 'similar-owned', tabindex: '-1', dataset: { state: 'owned' } },
+          icon(ICONS.check, 'btn-icon'), 'In your library');
+      }
+      return h('button', {
+        type: 'button', class: 'btn btn-secondary similar-add', 'aria-label': `Add ${r.name} to Backlog`,
+        dataset: { state: 'add', igdbId: String(r.id) },
+      }, 'Add to Backlog');
+    }
+
+    /** Swap each card's button / "In your library" if the library changed. Focus follows the swap. */
+    function refreshOwned() {
+      ui.similarList.querySelectorAll('.similar-card[data-igdb-id]').forEach((card) => {
+        const r = similar.results.find((x) => String(x.id) === card.dataset.igdbId);
+        const slot = card.querySelector('.similar-action');
+        if (!r || !slot) return;
+        const want = igdb.findOwned(r) ? 'owned' : 'add';
+        const shown = slot.firstElementChild;
+        if (shown && shown.dataset.state === want) return;
+        const hadFocus = slot.contains(document.activeElement);
+        const next = similarAction(r);
+        slot.replaceChildren(next);
+        if (hadFocus) next.focus({ preventScroll: true });
+      });
+    }
+
+    function onSimilarClick(e) {
+      const btn = e.target.closest('button.similar-add');
+      if (!btn || btn.dataset.state !== 'add') return; // 'adding': a rapid second click
+      const result = similar.results.find((r) => String(r.id) === btn.dataset.igdbId);
+      if (!result) return;
+      // Added meanwhile (in another tab, or by hand)? Just show "In your library".
+      if (igdb.findOwned(result)) { refreshOwned(); return; }
+      btn.dataset.state = 'adding';
+      const game = data.add(igdb.toGameFields(result, 'backlog'));
+      if (!game) { btn.dataset.state = 'add'; return; }
+      // data.add() tells nobody, so emit 'games': the page re-renders its
+      // cards, and this dialog's listener swaps the button (refreshOwned).
+      emit('games', { reason: 'update', id: game.id });
+      showToast({
+        message: `${game.title} added to Backlog.`,
+        actionLabel: 'Undo',
+        onAction: () => undoAdd(game.id, result.id, game.title),
+      });
+    }
+
+    function undoAdd(id, igdbId, title) {
+      if (!data.remove(id)) return; // already deleted, maybe in another tab
+      emit('games', { reason: 'update', id });
+      announce(`${title} removed from your library`);
+      if (!ui.dialog.open) return;
+      // If Undo was pressed in the toast, focus went to the fallback when the
+      // toast closed. Put it on this game's "Add to Backlog" button instead.
+      const active = document.activeElement;
+      const fromToast = !active || active === document.body || active === overlayFallback() || els.toasts.contains(active);
+      const btn = ui.similarList.querySelector(`.similar-card[data-igdb-id="${igdbId}"] .similar-add`);
+      if (fromToast && btn) btn.focus({ preventScroll: true });
+    }
+
+    /** Where focus goes when a focused toast closes while this dialog is open. */
+    const overlayFallback = () => (!ui.similar.hidden && !ui.similarRow.hidden ? ui.similarRow : ui.title);
+
     /* ----- Open / close ----- */
     function open(id, trigger) {
       const game = data.find(id);
@@ -2589,16 +2960,22 @@
       ui.matchBtn.setAttribute('aria-expanded', 'false');
       setNotice('');
       showShimmer(false);
+      hideSimilar(); // a fresh start: nothing from the last game shows
       renderGame(game);
 
       ui.dialog.showModal();
+      // Toasts (Undo) and announcements must live inside the open modal dialog.
+      hostOverlays(ui.dialog, overlayFallback);
       ui.dialog.scrollTop = 0;
       ui.title.focus(); // screen readers start at the game's name
       // Fade + slight scale (a plain fade with reduced motion), and fade the blurred backdrop.
       animate(ui.dialog, [{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 240 });
       animate(ui.dialog, [{ opacity: 0 }, { opacity: 1 }], { duration: 240, pseudoElement: '::backdrop' });
 
+      // "More like this" waits for the game's own details: right away if it
+      // has them, otherwise load() starts it once they are saved.
       if (game.igdbId === null) load();
+      else syncSimilar(game);
     }
 
     /** The title button for the open game. The grid may have been rebuilt
@@ -2622,6 +2999,8 @@
       loadSeq += 1; // a lookup still running will save its data, but won't touch the closed dialog
       clearTimeout(announceTimer);
       showShimmer(false);
+      hideSimilar(); // makes a "More like this" request still running stale
+      hostOverlays(null);
       if (handoff) { handoff = false; return; }
       // The cards may have been rebuilt while the dialog was open, so look the button up again.
       const target = gameId ? titleButton() : null;
@@ -3168,7 +3547,9 @@
         nav.trapTab(e);
       } else if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
         // Ctrl/Cmd+Z runs the newest Undo, so keyboard users don't have to hunt for the toast.
-        if (typing || dialogOpen || !els.toasts) return;
+        // Inside a dialog, only when that dialog is showing the toasts itself (see hostOverlays).
+        const toastsInDialog = Boolean(els.toasts && els.toasts.closest('dialog[open]'));
+        if (typing || (dialogOpen && !toastsInDialog) || !els.toasts) return;
         const withUndo = [...els.toasts.querySelectorAll('.toast')].filter((t) => t.runAction);
         const newest = withUndo[withUndo.length - 1];
         if (newest) { e.preventDefault(); newest.runAction(); }
