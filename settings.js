@@ -1,6 +1,6 @@
 /* ==========================================================================
    OmniPlay — settings.js  (settings.html)
-   Cover art lookups, desktop sidebar, colour theme, motion override, and data tools (export, import,
+   Cover art lookups, desktop sidebar, colour theme + light/dark mode, motion override, and data tools (export, import,
    clear covers, reset). Every change confirms with a toast, which is also
    spoken through the live region. Needs shared.js.
    ========================================================================== */
@@ -13,7 +13,7 @@
   const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
   const MAX_IMPORT_GAMES = 5000;
   const MOTION_LABELS = { system: 'System default', reduce: 'Always reduce', full: 'Never reduce' };
-  const THEME_LABELS = { system: 'System default', light: 'Light mode', dark: 'Dark mode' };
+  const MODE_LABELS = { system: 'System default', light: 'Light mode', dark: 'Dark mode' };
 
   const FILL_LABEL = 'Find missing covers and details';
 
@@ -29,7 +29,9 @@
     els.railRadios = [...document.querySelectorAll('input[name="rail"]')];
     els.motionRadios = [...document.querySelectorAll('input[name="motion"]')];
     els.motionSystem = document.querySelector('#motion-system-note');
-    els.themeRadios = [...document.querySelectorAll('input[name="theme"]')];
+    els.themeGrid = document.querySelector('#theme-grid');
+    els.themeRadios = []; // filled by buildThemeCards()
+    els.modeRadios = [...document.querySelectorAll('input[name="mode"]')];
     els.themeSystem = document.querySelector('#theme-system-note');
     els.exportBtn = document.querySelector('#export-btn');
     els.importInput = document.querySelector('#import-file');
@@ -85,8 +87,10 @@
   function syncRadios() {
     const rail = OP.nav.isRailCollapsed() ? 'collapsed' : 'expanded';
     els.railRadios.forEach((r) => { r.checked = r.value === rail; });
-    const themePref = OP.theme.getPref();
-    els.themeRadios.forEach((r) => { r.checked = r.value === themePref; });
+    const family = OP.theme.getFamily();
+    els.themeRadios.forEach((r) => { r.checked = r.value === family; });
+    const modePref = OP.theme.getPref();
+    els.modeRadios.forEach((r) => { r.checked = r.value === modePref; });
     if (els.themeSystem) {
       els.themeSystem.textContent = OP.theme.systemPrefersLight()
         ? 'Your device is currently set to light mode. The sun/moon button in the sidebar switches too.'
@@ -101,7 +105,41 @@
     }
   }
 
+  /** One half of a theme card's preview: page colour, a surface tile, an accent dot and "Aa". */
+  function previewHalf(id, mode) {
+    // The half carries the same two attributes as <html>, so main.css paints it
+    // with that combination's own tokens.
+    return h('span', { class: 'theme-half', dataset: { theme: id, mode } },
+      h('span', { class: 'theme-tile' },
+        h('span', { class: 'theme-dot' }),
+        h('span', { class: 'theme-aa', text: 'Aa' })));
+  }
+
+  /**
+   * The theme cards: real radio buttons (visually hidden) inside labels.
+   * Because they share one name, the browser handles the keyboard for us:
+   * Tab enters the group once, and the arrow keys move AND select.
+   */
+  function buildThemeCards() {
+    if (!els.themeGrid) return;
+    const cards = OP.theme.FAMILIES.map(({ id, name }) => {
+      const radio = h('input', { type: 'radio', name: 'theme', value: id, class: 'sr-only' });
+      radio.addEventListener('change', () => {
+        if (!radio.checked) return;
+        OP.theme.setFamily(id);
+        confirmChange(`Theme set to ${name}.`);
+      });
+      els.themeRadios.push(radio);
+      return h('label', { class: 'theme-card' },
+        radio,
+        h('span', { class: 'theme-preview', 'aria-hidden': 'true' }, previewHalf(id, 'light'), previewHalf(id, 'dark')),
+        h('span', { class: 'theme-card-name' }, h('span', { text: name }), OP.icon(OP.ICONS.check, 'theme-card-check')));
+    });
+    els.themeGrid.replaceChildren(...cards);
+  }
+
   function setupPreferences() {
+    buildThemeCards();
     els.railRadios.forEach((radio) => {
       radio.addEventListener('change', () => {
         if (!radio.checked) return;
@@ -111,11 +149,11 @@
           : 'Sidebar set to expanded on wide screens.');
       });
     });
-    els.themeRadios.forEach((radio) => {
+    els.modeRadios.forEach((radio) => {
       radio.addEventListener('change', () => {
         if (!radio.checked) return;
         OP.theme.setPref(radio.value);
-        confirmChange(`Theme set to ${THEME_LABELS[radio.value]}.`);
+        confirmChange(`Mode set to ${MODE_LABELS[radio.value]}.`);
       });
     });
     els.motionRadios.forEach((radio) => {
@@ -136,8 +174,11 @@
      ====================================================================== */
   function exportLibrary() {
     const games = data.snapshot();
-    // The profile rides along in the same file. Older files simply don't have it.
-    const payload = { app: 'OmniPlay', version: 1, exportedAt: new Date().toISOString(), games, profile: OP.profile.get() };
+    // The profile, theme and mode ride along in the same file. Older files simply don't have them.
+    const payload = {
+      app: 'OmniPlay', version: 1, exportedAt: new Date().toISOString(), games,
+      profile: OP.profile.get(), theme: OP.theme.getFamily(), mode: OP.theme.getPref(),
+    };
     const stamp = new Date().toISOString().slice(0, 10);
     const filename = `omniplay-library-${stamp}.json`;
     try {
@@ -148,10 +189,16 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      confirmChange(`Exported ${OP.plural(games.length, 'game')} and your profile to ${filename}.`);
+      confirmChange(`Exported ${OP.plural(games.length, 'game')}, your profile and your theme to ${filename}.`);
     } catch (_) {
       OP.showToast({ type: 'error', message: "Couldn't create the export file in this browser." });
     }
+  }
+
+  /** ['6 games', 'your profile', 'your theme'] -> "6 games, your profile and your theme". Skips empty items. */
+  function listText(items) {
+    const parts = items.filter(Boolean);
+    return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts.join('');
   }
 
   function setImportError(message) {
@@ -180,8 +227,11 @@
    *   5. If the file has a "profile" object (exports made since profiles
    *      were added), clean it with the same sanitizeProfile() used on load.
    *      Older files have no profile, and the current one is left alone.
-   *   6. Show a confirm dialog with the numbers. Nothing changes until "Replace".
-   *   7. After replacing, Undo puts the old library (and profile) back.
+   *   6. If the file has "theme" and/or "mode" (exports made since colour
+   *      themes were added), each is used only if it is one of the known
+   *      values. Older files have neither, and the current ones are kept.
+   *   7. Show a confirm dialog with the numbers. Nothing changes until "Replace".
+   *   8. After replacing, Undo puts the old library (and profile and theme) back.
    * The data only ever reaches the page through textContent, never innerHTML.
    */
   async function onImportFile() {
@@ -223,11 +273,14 @@
       const hasProfile = Boolean(parsed && !Array.isArray(parsed) && parsed.profile
         && typeof parsed.profile === 'object' && !Array.isArray(parsed.profile));
       const newProfile = hasProfile ? OP.profile.sanitize(parsed.profile) : null;
+      const fileTheme = parsed && OP.theme.isFamily(parsed.theme) ? parsed.theme : null;
+      const fileMode = parsed && OP.theme.isPref(parsed.mode) ? parsed.mode : null;
       const ok = await OP.confirmDialog({
         title: 'Replace your library?',
         message: `This replaces your ${OP.plural(current, 'game')} with ${OP.plural(clean.length, 'game')} from “${file.name}”.`
           + (skipped ? ` ${OP.plural(skipped, 'entry', 'entries')} couldn't be used and will be skipped.` : '')
           + (newProfile ? ` Your profile will be replaced with “${newProfile.displayName}” from the file.` : '')
+          + (fileTheme || fileMode ? ' Your theme will be set from the file too.' : '')
           + ' You can undo this right after.',
         confirmLabel: 'Replace library',
         danger: true,
@@ -236,15 +289,25 @@
 
       const previous = data.snapshot();
       const previousProfile = OP.profile.get();
+      const previousTheme = OP.theme.getFamily();
+      const previousMode = OP.theme.getPref();
       if (!data.replaceAll(clean)) return; // the storage error toast already explained
       if (newProfile) OP.profile.replace(newProfile);
-      const what = `${OP.plural(clean.length, 'game')}${newProfile ? ' and your profile' : ''}`;
+      if (fileTheme) OP.theme.setFamily(fileTheme);
+      if (fileMode) OP.theme.setPref(fileMode);
+      const what = listText([
+        OP.plural(clean.length, 'game'),
+        newProfile && 'your profile',
+        (fileTheme || fileMode) && 'your theme',
+      ]);
       confirmChange(`Imported ${what}.${skipped ? ` Skipped ${skipped}.` : ''}`, {
         actionLabel: 'Undo',
         duration: OP.UNDO_MS + 4000,
         onAction: () => {
           data.replaceAll(previous);
           if (newProfile) OP.profile.replace(previousProfile);
+          if (fileTheme) OP.theme.setFamily(previousTheme);
+          if (fileMode) OP.theme.setPref(previousMode);
           confirmChange('Import undone. Your previous library is back.');
         },
       });

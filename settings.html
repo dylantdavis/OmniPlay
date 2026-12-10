@@ -9,23 +9,31 @@
     <link rel="icon" href="styles/images/favicon-32.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="styles/images/apple-touch-icon.png">
     <link href="main.css" rel="stylesheet">
-    <!-- Sets light/dark mode and reduced motion before the page paints, so there is no flash
-         of the wrong theme and the page-to-page transition already knows to use fades only.
-         shared.js owns both settings after this (see "MOTION" and "COLOUR THEME" there). -->
+    <!-- Sets the colour theme, light/dark mode and reduced motion before the page paints, so there
+         is no flash of the wrong colours and the page-to-page transition already knows to use fades
+         only. shared.js owns all three settings after this (see "MOTION" and "COLOUR THEME" there). -->
     <script>
         (function () {
             var root = document.documentElement;
-            var theme = null, motion = null;
+            var theme = null, mode = null, motion = null;
             try {
                 theme = localStorage.getItem('omniplay.theme.v1');
+                mode = localStorage.getItem('omniplay.mode.v1');
                 motion = localStorage.getItem('omniplay.motion.v1');
-            } catch (e) { /* storage blocked: fall back to the device settings */ }
-            if (theme !== 'light' && theme !== 'dark') {
-                theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+            } catch (e) { /* storage blocked: fall back to the defaults and device settings */ }
+            // Older saves kept light/dark in omniplay.theme.v1. shared.js moves it; read it here too.
+            if (theme === 'light' || theme === 'dark' || theme === 'system') {
+                if (!mode) mode = theme;
+                theme = 'midnight';
+            }
+            if (!/^(midnight|arcade|forest|ocean|sunset|contrast)$/.test(theme || '')) theme = 'midnight';
+            if (mode !== 'light' && mode !== 'dark') {
+                mode = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
             }
             var reduce = motion === 'reduce' ||
                 (motion !== 'full' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
             root.dataset.theme = theme;
+            root.dataset.mode = mode;
             root.dataset.motion = reduce ? 'reduce' : 'full';
         })();
     </script>
@@ -108,11 +116,18 @@
 
             <section class="panel settings-section" aria-labelledby="theme-heading" data-enter>
                 <h2 id="theme-heading">Appearance</h2>
-                <fieldset class="choice-group" aria-describedby="theme-system-note">
+                <fieldset class="theme-picker" aria-describedby="theme-picker-note">
                     <legend>Colour theme</legend>
-                    <label class="choice"><input type="radio" name="theme" value="system"> System default</label>
-                    <label class="choice"><input type="radio" name="theme" value="light"> Light mode</label>
-                    <label class="choice"><input type="radio" name="theme" value="dark"> Dark mode</label>
+                    <p class="panel-note" id="theme-picker-note">Each preview shows the light version on the left and
+                        the dark version on the right. Use the arrow keys to move between themes.</p>
+                    <!-- settings.js builds one radio card per theme here, from OmniPlay.theme.FAMILIES. -->
+                    <div class="theme-grid" id="theme-grid"></div>
+                </fieldset>
+                <fieldset class="choice-group" aria-describedby="theme-system-note">
+                    <legend>Light or dark</legend>
+                    <label class="choice"><input type="radio" name="mode" value="system"> System default</label>
+                    <label class="choice"><input type="radio" name="mode" value="light"> Light mode</label>
+                    <label class="choice"><input type="radio" name="mode" value="dark"> Dark mode</label>
                 </fieldset>
                 <p class="panel-note" id="theme-system-note"></p>
             </section>
@@ -134,7 +149,7 @@
                 <div class="data-tool">
                     <div>
                         <h3>Export library</h3>
-                        <p class="panel-note">Download all your games and your profile as a .json file, as a backup or to move to another browser.</p>
+                        <p class="panel-note">Download all your games, your profile and your theme as a .json file, as a backup or to move to another browser.</p>
                     </div>
                     <button type="button" class="btn btn-secondary" id="export-btn">Export library</button>
                 </div>

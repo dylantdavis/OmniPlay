@@ -9,23 +9,31 @@
     <link rel="icon" href="styles/images/favicon-32.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="styles/images/apple-touch-icon.png">
     <link href="main.css" rel="stylesheet">
-    <!-- Sets light/dark mode and reduced motion before the page paints, so there is no flash
-         of the wrong theme and the page-to-page transition already knows to use fades only.
-         shared.js owns both settings after this (see "MOTION" and "COLOUR THEME" there). -->
+    <!-- Sets the colour theme, light/dark mode and reduced motion before the page paints, so there
+         is no flash of the wrong colours and the page-to-page transition already knows to use fades
+         only. shared.js owns all three settings after this (see "MOTION" and "COLOUR THEME" there). -->
     <script>
         (function () {
             var root = document.documentElement;
-            var theme = null, motion = null;
+            var theme = null, mode = null, motion = null;
             try {
                 theme = localStorage.getItem('omniplay.theme.v1');
+                mode = localStorage.getItem('omniplay.mode.v1');
                 motion = localStorage.getItem('omniplay.motion.v1');
-            } catch (e) { /* storage blocked: fall back to the device settings */ }
-            if (theme !== 'light' && theme !== 'dark') {
-                theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+            } catch (e) { /* storage blocked: fall back to the defaults and device settings */ }
+            // Older saves kept light/dark in omniplay.theme.v1. shared.js moves it; read it here too.
+            if (theme === 'light' || theme === 'dark' || theme === 'system') {
+                if (!mode) mode = theme;
+                theme = 'midnight';
+            }
+            if (!/^(midnight|arcade|forest|ocean|sunset|contrast)$/.test(theme || '')) theme = 'midnight';
+            if (mode !== 'light' && mode !== 'dark') {
+                mode = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
             }
             var reduce = motion === 'reduce' ||
                 (motion !== 'full' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
             root.dataset.theme = theme;
+            root.dataset.mode = mode;
             root.dataset.motion = reduce ? 'reduce' : 'full';
         })();
     </script>

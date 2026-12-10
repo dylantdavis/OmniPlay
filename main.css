@@ -3,13 +3,21 @@
 
 @import url("https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Figtree:wght@400;500;600&display=swap");
 
-:root {
+/* ---------- Colour tokens: Midnight dark (the default) ----------
+   Every colour on the site comes from these tokens. The other 11 theme/mode
+   combinations live in "Colour themes" near the end of this file and swap
+   the same tokens. Each block sets EVERY token itself, because a token like
+   --accent: var(--mint) is worked out on the element that declares it; the
+   Settings previews rely on that to show a different theme in a small box.
+   :root is listed too, so the page is Midnight dark before any attribute is set. */
+:root,
+[data-theme="midnight"][data-mode="dark"] {
     /* Site plan palette: coolors.co/0b0f12-23433d-718896-91d39f-f5f6f4 */
-    --night: #0b0f12;       /* primary */
-    --forest: #23433d;      /* secondary */
-    --slate: #718896;       /* accent 1 */
-    --mint: #91d39f;        /* accent 2 */
-    --paper: #f5f6f4;       /* light neutral from the palette URL */
+    --night: #0b0f12;       /* page background, and text on accent buttons */
+    --forest: #23433d;      /* deep secondary */
+    --slate: #718896;       /* control borders */
+    --mint: #91d39f;        /* accent hue, also the focus ring */
+    --paper: #f5f6f4;       /* light neutral */
 
     --surface: #141d21;     /* night lifted slightly */
     --raised: #1c282c;
@@ -20,10 +28,16 @@
     --accent: var(--mint);      /* primary actions */
     --progress: #f2c46d;   /* in progress */
     --done: var(--mint);        /* completed */
-    --shadow: var(--night);     /* drop shadows (light theme softens it) */
+    --danger: #ffb4ab;          /* errors (no red existed in the palette) */
+    --shadow: var(--night);     /* drop shadows (light themes soften it) */
+
+    --border-w: 1px;            /* High Contrast raises these two */
+    --focus-w: 3px;
 
     color-scheme: dark;         /* native scrollbars, inputs and pickers match */
+}
 
+:root {
     --font-display: "Outfit", "Trebuchet MS", sans-serif;
     --font-body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
 
@@ -58,7 +72,7 @@ a {
 }
 
 :focus-visible {
-    outline: 3px solid var(--mint);
+    outline: var(--focus-w) solid var(--mint);
     outline-offset: 3px;
 }
 
@@ -74,7 +88,7 @@ a {
     gap: 2rem;
     padding: 1.5rem 1rem;
     background: var(--surface);
-    border-right: 1px solid var(--line);
+    border-right: var(--border-w) solid var(--line);
 }
 
 
@@ -182,7 +196,7 @@ form.search-bar {
     display: flex;
     flex: 1 1 320px;
     background: var(--surface);
-    border: 1px solid var(--line);
+    border: var(--border-w) solid var(--line);
     border-radius: var(--radius-lg);
     overflow: hidden;
     transition: border-color 0.15s;
@@ -289,7 +303,7 @@ div.search-bar > button:active {
     margin-bottom: 1.5rem;
     padding: 0.3rem;
     background: var(--surface);
-    border: 1px solid var(--line);
+    border: var(--border-w) solid var(--line);
     border-radius: var(--radius-lg);
 }
 
@@ -330,7 +344,7 @@ div.search-bar > button:active {
     aspect-ratio: 3 / 4;
     padding: 1.25rem;
     background: linear-gradient(180deg, var(--raised) 0%, var(--surface) 100%);
-    border: 1px solid var(--line);
+    border: var(--border-w) solid var(--line);
     border-radius: var(--radius-lg);
     transition: border-color 0.15s, transform 0.15s;
 }
@@ -353,7 +367,7 @@ footer {
     grid-area: footer;
     padding: 1.25rem 1.75rem;
     background: var(--surface);
-    border-top: 1px solid var(--line);
+    border-top: var(--border-w) solid var(--line);
     color: var(--muted);
     font-size: 0.875rem;
     text-align: center;
@@ -406,7 +420,6 @@ body {
 :root {
     --bar-h: 64px;
     --rail-w: 76px;
-    --danger: #ffb4ab; /* new token: errors (no red existed in the palette) */
     --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
     --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -486,7 +499,7 @@ body.is-resizing {
        lines up with the nav icons that slide in below it. */
     padding: 0 1rem 0 0.75rem;
     border-right: 0;
-    border-bottom: 1px solid var(--line);
+    border-bottom: var(--border-w) solid var(--line);
 }
 
 /* The logo is a button: it opens the drawer (mobile) or collapses the rail (desktop).
@@ -604,7 +617,7 @@ body.is-resizing {
     width: min(84vw, 320px);
     padding: calc(var(--bar-h) + 0.75rem) 0.75rem 1.5rem;
     background: var(--surface);
-    border-right: 1px solid var(--line);
+    border-right: var(--border-w) solid var(--line);
     /* first shadow fills the gap the spring overshoot would show on the left */
     box-shadow: -80px 0 0 0 var(--surface),
         12px 0 32px color-mix(in srgb, var(--shadow) 70%, transparent);
@@ -722,7 +735,7 @@ form.search-bar button {
     background: var(--surface);
     color: var(--ink);
     /* --line is too faint (1.7:1) for a field border; slate is 4.8:1 on --surface */
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-radius: var(--radius-sm);
     font: inherit;
 }
@@ -730,6 +743,35 @@ form.search-bar button {
 .platform-select {
     border-radius: var(--radius-lg);
     padding-inline: 1rem;
+    /* Extra room on the right so the text never slides under the chevron. */
+    padding-right: 2.75rem;
+    /* Hide the browser's own arrow: it hugs the rounded border too tightly. */
+    appearance: none;
+    -webkit-appearance: none;
+    /* Draw our own chevron from two half-filled squares, one tilted 45° and
+       one 135°. Side by side they form a "v". Using --ink means it follows
+       the text colour in both the dark and light themes. The background
+       colour is set on its own so the gradients don't wipe it out. */
+    background-color: var(--surface);
+    background-image:
+        linear-gradient(45deg, transparent 50%, var(--ink) 50%),
+        linear-gradient(135deg, var(--ink) 50%, transparent 50%);
+    background-position:
+        calc(100% - 1.25rem) 50%,
+        calc(100% - 1.25rem + 5px) 50%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+}
+
+/* Windows High Contrast drops background images, which would leave no
+   arrow at all. Bring the native one back there. */
+@media (forced-colors: active) {
+    .platform-select {
+        appearance: auto;
+        -webkit-appearance: auto;
+        background-image: none;
+        padding-right: 1rem;
+    }
 }
 
 /* ---------- Buttons ---------- */
@@ -844,7 +886,7 @@ div.search-bar > button {
 
 .status-badge {
     padding: 0.1rem 0.6rem;
-    border: 1px solid var(--muted);
+    border: var(--border-w) solid var(--muted);
     border-radius: 999px;
     background: var(--surface);
     color: var(--ink);
@@ -853,7 +895,7 @@ div.search-bar > button {
 }
 
 .status-in-progress { border-color: var(--progress); }
-.status-completed { border-color: var(--done); border-width: 2px; }
+.status-completed { border-color: var(--done); border-width: calc(var(--border-w) + 1px); }
 /* Ongoing: a filled badge, so its SHAPE differs from the outlined ones too.
    --paper text on --forest is about 10:1, well past AA's 4.5:1. Neither token
    changes in the light theme, so it stays readable there as well. The ∞ icon
@@ -874,7 +916,7 @@ div.search-bar > button {
     width: 44px;
     height: 44px;
     background: var(--surface);
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-radius: 50%;
     color: var(--ink);
     cursor: pointer;
@@ -893,7 +935,7 @@ div.search-bar > button {
     gap: 0.75rem;
     padding: 2rem 1.5rem;
     background: var(--surface);
-    border: 1px dashed var(--slate);
+    border: var(--border-w) dashed var(--slate);
     border-radius: var(--radius-lg);
 }
 
@@ -927,7 +969,7 @@ div.search-bar > button {
     max-width: 32rem;
     padding: 0.4rem 0.4rem 0.4rem 1rem;
     background: var(--raised);
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-radius: var(--radius-lg);
     box-shadow: 0 8px 28px color-mix(in srgb, var(--shadow) 80%, transparent);
 }
@@ -945,7 +987,7 @@ div.search-bar > button {
     min-height: 44px;
     padding: 0 1rem;
     background: transparent;
-    border: 1px solid var(--accent);
+    border: var(--border-w) solid var(--accent);
     border-radius: var(--radius-sm);
     color: var(--accent);
     font: inherit;
@@ -977,7 +1019,7 @@ div.search-bar > button {
     padding: 0; /* so a click on the dialog element itself means "backdrop" */
     background: var(--surface);
     color: var(--ink);
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-radius: var(--radius-lg);
 }
 
@@ -1020,7 +1062,7 @@ div.search-bar > button {
 
 .field [aria-invalid="true"] {
     border-color: var(--danger);
-    border-width: 2px; /* thicker too, so it is not colour alone */
+    border-width: calc(var(--border-w) + 1px); /* thicker too, so it is not colour alone */
 }
 
 .field-error {
@@ -1070,7 +1112,7 @@ div.search-bar > button {
         justify-content: flex-start;
         gap: 1.5rem;
         padding: 1.5rem 1rem;
-        border-right: 1px solid var(--line);
+        border-right: var(--border-w) solid var(--line);
         border-bottom: 0;
         overflow: hidden;
         white-space: nowrap;
@@ -1318,7 +1360,7 @@ footer a:hover {
     height: 44px;
     padding: 0;
     background: var(--surface);
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-radius: 50%;
     color: var(--ink);
     cursor: pointer;
@@ -1378,7 +1420,7 @@ footer a:hover {
     gap: 0.25rem;
     padding: 0.25rem;
     background: var(--surface);
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-radius: var(--radius-lg);
 }
 
@@ -1523,7 +1565,7 @@ footer a:hover {
     gap: 0.5rem;
     margin: 0.5rem 0 0;
     padding: 0.75rem;
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-radius: var(--radius-sm);
 }
 
@@ -1546,7 +1588,7 @@ footer a:hover {
     min-height: 44px;
     padding: 0.4rem 0.6rem;
     background: var(--surface);
-    border: 1px solid var(--line);
+    border: var(--border-w) solid var(--line);
     border-radius: var(--radius-sm);
     cursor: pointer;
 }
@@ -1618,7 +1660,7 @@ footer a:hover {
     margin-bottom: 1.5rem;
     padding: 1.25rem;
     background: var(--surface);
-    border: 1px solid var(--line);
+    border: var(--border-w) solid var(--line);
     border-radius: var(--radius-lg);
 }
 
@@ -1694,7 +1736,7 @@ footer a:hover {
     appearance: none;
     -webkit-appearance: none;
     background: var(--raised);
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-radius: 999px;
     overflow: hidden;
 }
@@ -1750,7 +1792,7 @@ footer a:hover {
     display: block;
     height: 14px;
     background: var(--raised);
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-radius: 999px;
     overflow: hidden;
 }
@@ -1806,7 +1848,7 @@ footer a:hover {
 .data-table th,
 .data-table td {
     padding: 0.6rem 0.75rem;
-    border-bottom: 1px solid var(--line);
+    border-bottom: var(--border-w) solid var(--line);
     text-align: left;
 }
 
@@ -1843,7 +1885,7 @@ footer a:hover {
     gap: 0.5rem 0.9rem;
     padding: 0.6rem;
     background: var(--raised);
-    border: 1px solid var(--line);
+    border: var(--border-w) solid var(--line);
     border-radius: var(--radius-sm);
 }
 
@@ -1954,7 +1996,7 @@ footer a:hover {
     min-height: 44px;
     padding: 0 0.75rem;
     background: var(--raised);
-    border: 1px solid var(--line);
+    border: var(--border-w) solid var(--line);
     border-radius: var(--radius-sm);
     cursor: pointer;
 }
@@ -1964,7 +2006,7 @@ footer a:hover {
 }
 
 .choice:has(input:checked) {
-    border: 2px solid var(--accent);
+    border: calc(var(--border-w) + 1px) solid var(--accent);
 }
 
 .choice input {
@@ -1974,11 +2016,143 @@ footer a:hover {
     accent-color: var(--mint);
 }
 
+/* ---------- Theme picker (Settings → Appearance) ----------
+   A radio group drawn as cards. The real radio is visually hidden inside
+   each <label>, so the browser still gives us arrow-key movement, one tab
+   stop for the whole group and a correct screen-reader announcement.
+   Each preview half carries its own data-theme/data-mode, so it is painted
+   by the same token block the page would use: no colours are copied here. */
+.theme-picker {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+.theme-picker legend {
+    padding: 0;
+    font-weight: 600;
+}
+
+.theme-picker .panel-note {
+    margin: 0;
+}
+
+.theme-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.theme-card {
+    position: relative;
+    display: grid;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0.5rem;
+    background: var(--raised);
+    border: var(--border-w) solid var(--slate);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+.theme-card:hover {
+    border-color: var(--ink);
+}
+
+/* Selected: thicker accent border AND a check mark, so it isn't colour alone. */
+.theme-card:has(input:checked) {
+    border: calc(var(--border-w) + 2px) solid var(--accent);
+    padding: calc(0.5rem - 2px);
+}
+
+/* The hidden radio can't show a ring, so the card shows it instead. */
+.theme-card:has(input:focus-visible) {
+    outline: var(--focus-w) solid var(--mint);
+    outline-offset: 3px;
+}
+
+.theme-preview {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    height: 64px;
+    border-radius: calc(var(--radius-sm) - 2px);
+    overflow: hidden;
+    border: var(--border-w) solid var(--line);
+}
+
+/* One half of the preview: the theme's page colour, a surface tile on it,
+   and inside the tile an accent dot next to "Aa" in the theme's text colour. */
+.theme-half {
+    display: grid;
+    place-items: center;
+    background: var(--night);
+    color: var(--ink);
+}
+
+.theme-tile {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.45rem;
+    background: var(--surface);
+    border: var(--border-w) solid var(--slate);
+    border-radius: var(--radius-sm);
+}
+
+.theme-dot {
+    width: 0.7rem;
+    height: 0.7rem;
+    border-radius: 50%;
+    background: var(--accent);
+}
+
+.theme-aa {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 0.95rem;
+    line-height: 1;
+}
+
+.theme-card-name {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-height: 1.5rem;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.theme-card-check {
+    display: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    color: var(--accent);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.theme-card:has(input:checked) .theme-card-check {
+    display: block;
+}
+
+@media (min-width: 640px) {
+    .theme-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
 .data-tool {
     display: grid;
     gap: 0.75rem;
     padding-top: 1rem;
-    border-top: 1px solid var(--line);
+    border-top: var(--border-w) solid var(--line);
 }
 
 .data-tool:first-of-type {
@@ -2056,37 +2230,293 @@ body {
     width: 100%;
 }
 
-/* ---------- Light theme ----------
-   shared.js (and the small script in each page's <head>) sets
-   <html data-theme="light"> when the user picks light mode, or picks
-   "System default" on a device set to light. Every colour on the site comes
-   from these tokens, so swapping them here re-colours everything.
-   Some palette names now mean their ROLE, not their literal colour:
-   --night is still "the page background" and "text on an accent button",
-   so it becomes light here, and the accent becomes a deeper green so that
-   light text on it stays readable (about 5:1).                           */
-html[data-theme="light"] {
+/* ==========================================================================
+   Colour themes
+   Two settings on <html>, set by shared.js (and before the first paint by
+   the small script in each page's <head>):
+     data-theme  the colour family: midnight, arcade, forest, ocean, sunset, contrast
+     data-mode   light or dark
+   Each combination below swaps the same tokens, so no component needs to
+   know which theme is on. Midnight dark is at the top of this file.
+   Some token names mean their ROLE, not their literal colour:
+     --night  the page background AND the text on accent buttons, so it is
+              light in light mode and the accent is deep enough to carry it
+     --mint   the accent hue, also used by the focus ring
+     --forest a deep secondary (the "Ongoing" badge, cover tiles)
+     --paper  the light neutral used as text on --forest
+   The selectors leave out "html" on purpose: the theme cards in Settings
+   set the same two attributes on their preview boxes to show the real colours.
+   Check every combination with:  node tools/check-contrast.mjs
+   ========================================================================== */
+
+/* ---------- Midnight (the original palette) ---------- */
+[data-theme="midnight"][data-mode="light"] {
     --night: #f5f6f4;
     --surface: #ffffff;
     --raised: #e8eeeb;
     --line: #d2dcda;
     --ink: #0b0f12;
-    --muted: #4b5d66;       /* ~6:1 on white */
-    --slate: #5b6f7b;       /* control borders, ~5:1 on white */
-    --mint: #2b7a46;        /* accent, focus ring and "completed": ~5:1 on white */
-    --progress: #b7791f;    /* amber dark enough to see on white */
-    --danger: #b3261e;      /* ~6:1 on white */
-    --shadow: #4b5d66;      /* softer shadows on a light page */
-
+    --muted: #4b5d66;
+    --slate: #5b6f7b;
+    --mint: #2b7a46;
+    --forest: #23433d;
+    --paper: #f5f6f4;
+    --accent: var(--mint);
+    --progress: #b7791f;
+    --done: var(--mint);
+    --danger: #b3261e;
+    --shadow: #4b5d66;
+    --border-w: 1px;
+    --focus-w: 3px;
     color-scheme: light;
 }
 
-/* Cover placeholders: the dark gradients would hide dark initials, so the
-   light theme uses pale tints of the palette instead. */
-html[data-theme="light"] .hue-0 { background: linear-gradient(135deg, color-mix(in srgb, var(--mint) 28%, var(--surface)), color-mix(in srgb, var(--slate) 22%, var(--surface))); }
-html[data-theme="light"] .hue-1 { background: linear-gradient(135deg, color-mix(in srgb, var(--slate) 26%, var(--surface)), var(--raised)); }
-html[data-theme="light"] .hue-2 { background: linear-gradient(135deg, var(--raised), color-mix(in srgb, var(--forest) 26%, var(--surface))); }
-html[data-theme="light"] .hue-3 { background: linear-gradient(135deg, color-mix(in srgb, var(--progress) 24%, var(--surface)), color-mix(in srgb, var(--mint) 18%, var(--surface))); }
+/* ---------- Arcade: deep purple, neon pink, cyan ---------- */
+[data-theme="arcade"][data-mode="dark"] {
+    --night: #120a22;
+    --surface: #1c1033;
+    --raised: #281746;
+    --line: #3b2562;
+    --ink: #f7f0ff;
+    --muted: #c6b3e6;
+    --slate: #9781c2;
+    --mint: #ff5fcb;
+    --forest: #3d1f72;
+    --paper: #f7f0ff;
+    --accent: var(--mint);
+    --progress: #3fe3f2;
+    --done: #8affc1;
+    --danger: #ff9b9b;
+    --shadow: #05020b;
+    --border-w: 1px;
+    --focus-w: 3px;
+    color-scheme: dark;
+}
+
+[data-theme="arcade"][data-mode="light"] {
+    --night: #f5f0fc;
+    --surface: #ffffff;
+    --raised: #ece3f8;
+    --line: #d9cbef;
+    --ink: #1d0e36;
+    --muted: #57447a;
+    --slate: #765c9e;
+    --mint: #b0127a;
+    --forest: #4a2a80;
+    --paper: #f5f0fc;
+    --accent: var(--mint);
+    --progress: #1a9aab;
+    --done: #1d7a45;
+    --danger: #b3261e;
+    --shadow: #57447a;
+    --border-w: 1px;
+    --focus-w: 3px;
+    color-scheme: light;
+}
+
+/* ---------- Forest: deep green and moss, cream text, gold ---------- */
+[data-theme="forest"][data-mode="dark"] {
+    --night: #0d1a11;
+    --surface: #142519;
+    --raised: #1d3223;
+    --line: #2b4532;
+    --ink: #f4eed8;
+    --muted: #c5bfa0;
+    --slate: #798b68;
+    --mint: #e2b84a;
+    --forest: #2e5a39;
+    --paper: #f4eed8;
+    --accent: var(--mint);
+    --progress: #f0a35e;
+    --done: #a6d47f;
+    --danger: #ffa596;
+    --shadow: #040a06;
+    --border-w: 1px;
+    --focus-w: 3px;
+    color-scheme: dark;
+}
+
+[data-theme="forest"][data-mode="light"] {
+    --night: #eef3ea;
+    --surface: #fbfdf8;
+    --raised: #e1eadb;
+    --line: #c9d6c0;
+    --ink: #13241a;
+    --muted: #45574a;
+    --slate: #566b59;
+    --mint: #2e6b3a;
+    --forest: #2e5a39;
+    --paper: #fbfdf8;
+    --accent: var(--mint);
+    --progress: #c07c1f;
+    --done: #2e6b3a;
+    --danger: #ad2a1f;
+    --shadow: #45574a;
+    --border-w: 1px;
+    --focus-w: 3px;
+    color-scheme: light;
+}
+
+/* ---------- Ocean: navy and teal, seafoam ---------- */
+[data-theme="ocean"][data-mode="dark"] {
+    --night: #091526;
+    --surface: #0e1f35;
+    --raised: #152a45;
+    --line: #20395a;
+    --ink: #eaf6fb;
+    --muted: #a9c4d7;
+    --slate: #5f86a0;
+    --mint: #5fe0c3;
+    --forest: #135e66;
+    --paper: #eaf6fb;
+    --accent: var(--mint);
+    --progress: #ffc46b;
+    --done: #8fe9a8;
+    --danger: #ffa3a3;
+    --shadow: #02070e;
+    --border-w: 1px;
+    --focus-w: 3px;
+    color-scheme: dark;
+}
+
+[data-theme="ocean"][data-mode="light"] {
+    --night: #eef4f8;
+    --surface: #ffffff;
+    --raised: #e0eaf1;
+    --line: #c8d8e3;
+    --ink: #0b1f33;
+    --muted: #415a6e;
+    --slate: #526c81;
+    --mint: #0b6b6b;
+    --forest: #0b5560;
+    --paper: #eef4f8;
+    --accent: var(--mint);
+    --progress: #bb7f1f;
+    --done: #1f7a4a;
+    --danger: #b3261e;
+    --shadow: #415a6e;
+    --border-w: 1px;
+    --focus-w: 3px;
+    color-scheme: light;
+}
+
+/* ---------- Sunset: warm charcoal, coral, amber ---------- */
+[data-theme="sunset"][data-mode="dark"] {
+    --night: #191311;
+    --surface: #231b18;
+    --raised: #2f241f;
+    --line: #45352e;
+    --ink: #fcefe5;
+    --muted: #d2baaa;
+    --slate: #a08676;
+    --mint: #ff8466;
+    --forest: #5c2e22;
+    --paper: #fcefe5;
+    --accent: var(--mint);
+    --progress: #ffbf47;
+    --done: #93d48d;
+    --danger: #ff8fb1;
+    --shadow: #070403;
+    --border-w: 1px;
+    --focus-w: 3px;
+    color-scheme: dark;
+}
+
+[data-theme="sunset"][data-mode="light"] {
+    --night: #fdf1e7;
+    --surface: #fffaf5;
+    --raised: #f7e4d4;
+    --line: #ebd0bb;
+    --ink: #2a1a12;
+    --muted: #694d3e;
+    --slate: #806150;
+    --mint: #ad4400;
+    --forest: #7a3416;
+    --paper: #fdf1e7;
+    --accent: var(--mint);
+    --progress: #b9780f;
+    --done: #2d7238;
+    --danger: #a8201a;
+    --shadow: #694d3e;
+    --border-w: 1px;
+    --focus-w: 3px;
+    color-scheme: light;
+}
+
+/* ---------- High Contrast: black/white, yellow or dark blue ----------
+   Thicker borders (2px) and focus rings (4px) as well as stronger colours. */
+[data-theme="contrast"][data-mode="dark"] {
+    --night: #000000;
+    --surface: #000000;
+    --raised: #1a1a1a;
+    --line: #ffffff;
+    --ink: #ffffff;
+    --muted: #e6e6e6;
+    --slate: #ffffff;
+    --mint: #ffe600;
+    --forest: #1a1a1a;
+    --paper: #ffffff;
+    --accent: var(--mint);
+    --progress: #ffb347;
+    --done: #6dff9e;
+    --danger: #ff8a8a;
+    --shadow: #000000;
+    --border-w: 2px;
+    --focus-w: 4px;
+    color-scheme: dark;
+}
+
+[data-theme="contrast"][data-mode="light"] {
+    --night: #ffffff;
+    --surface: #ffffff;
+    --raised: #ececec;
+    --line: #000000;
+    --ink: #000000;
+    --muted: #262626;
+    --slate: #000000;
+    --mint: #0033cc;
+    --forest: #002266;
+    --paper: #ffffff;
+    --accent: var(--mint);
+    --progress: #b36b00;
+    --done: #006b2e;
+    --danger: #b00020;
+    --shadow: #000000;
+    --border-w: 2px;
+    --focus-w: 4px;
+    color-scheme: light;
+}
+
+/* Cover placeholders. The dark gradients (near .card-fallback) would hide
+   dark initials, so light mode uses pale tints of the current theme instead.
+   They are built from the tokens, so every theme gets its own tints. */
+[data-mode="light"] .hue-0 { background: linear-gradient(135deg, color-mix(in srgb, var(--mint) 28%, var(--surface)), color-mix(in srgb, var(--slate) 22%, var(--surface))); }
+[data-mode="light"] .hue-1 { background: linear-gradient(135deg, color-mix(in srgb, var(--slate) 26%, var(--surface)), var(--raised)); }
+[data-mode="light"] .hue-2 { background: linear-gradient(135deg, var(--raised), color-mix(in srgb, var(--forest) 26%, var(--surface))); }
+[data-mode="light"] .hue-3 { background: linear-gradient(135deg, color-mix(in srgb, var(--progress) 24%, var(--surface)), color-mix(in srgb, var(--mint) 18%, var(--surface))); }
+
+/* High Contrast: flat tiles, so the big initials always sit on one solid colour. */
+[data-theme="contrast"] :is(.hue-0, .hue-1, .hue-2, .hue-3) { background: var(--raised); }
+
+/* ---------- Smooth switching ----------
+   shared.js adds .theme-fade to <html> for a moment when the theme or mode
+   changes, so the colours fade (about 250ms) instead of snapping. It is
+   never added when motion is reduced, and this guard below makes sure of it. */
+html.theme-fade,
+html.theme-fade *,
+html.theme-fade *::before,
+html.theme-fade *::after {
+    transition:
+        color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease,
+        outline-color 0.25s ease, box-shadow 0.25s ease, fill 0.25s ease, stroke 0.25s ease !important;
+}
+
+html[data-motion="reduce"].theme-fade,
+html[data-motion="reduce"].theme-fade *,
+html[data-motion="reduce"].theme-fade *::before,
+html[data-motion="reduce"].theme-fade *::after {
+    transition: none !important;
+}
 
 /* ---------- Theme toggle (sidebar, next to Profile) ----------
    Mobile: sits in the top bar just left of Profile.
@@ -2125,8 +2555,8 @@ html[data-theme="light"] .hue-3 { background: linear-gradient(135deg, color-mix(
 }
 
 /* Show the icon for the mode that is ON right now. */
-html[data-theme="light"] .theme-icon-moon,
-html:not([data-theme="light"]) .theme-icon-sun {
+html[data-mode="light"] .theme-icon-moon,
+html:not([data-mode="light"]) .theme-icon-sun {
     display: none;
 }
 
@@ -2165,7 +2595,7 @@ html:not([data-theme="light"]) .theme-icon-sun {
 
 /* Empty Backlog: a dashed edge, the same shape cue the other empty states use. */
 .picker-result[data-phase="empty"] {
-    border: 1px dashed var(--slate);
+    border: var(--border-w) dashed var(--slate);
 }
 
 .picker-title {
@@ -2428,7 +2858,7 @@ html[data-motion="reduce"] .game-card .card-body {
 
 .platform-badge {
     padding: 0.1rem 0.6rem;
-    border: 1px dashed var(--accent); /* dashed: a shape cue, distinct from status badges */
+    border: var(--border-w) dashed var(--accent); /* dashed: a shape cue, distinct from status badges */
     border-radius: 999px;
     background: var(--surface);
     color: var(--ink);
@@ -2487,7 +2917,7 @@ html[data-motion="reduce"] .game-card .card-body {
     overscroll-behavior: contain;
     background: var(--surface);
     color: var(--ink);
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-radius: var(--radius-lg);
 }
 
@@ -2523,7 +2953,7 @@ html[data-motion="reduce"] .game-card .card-body {
     aspect-ratio: 3 / 4;
     overflow: hidden;
     border-radius: var(--radius-sm);
-    border: 1px solid var(--line);
+    border: var(--border-w) solid var(--line);
 }
 
 .details-cover .card-fallback {
@@ -2570,7 +3000,7 @@ html[data-motion="reduce"] .game-card .card-body {
 
 .details-fav {
     padding: 0.1rem 0.6rem;
-    border: 1px solid var(--progress);
+    border: var(--border-w) solid var(--progress);
     border-radius: 999px;
     background: var(--surface);
     font-size: 0.8rem;
@@ -2833,8 +3263,8 @@ html[data-motion="reduce"] .game-card .card-body {
 [data-avatar="coral"]  { --avatar-bg: var(--danger);   --avatar-ink: var(--night); }
 [data-avatar="ink"]    { --avatar-bg: var(--ink);      --avatar-ink: var(--night); }
 
-/* Light theme: --night turns light, which is too faint on the amber fill. */
-html[data-theme="light"] [data-avatar="amber"] { --avatar-ink: var(--ink); }
+/* Light mode: --night turns light, which is too faint on the amber fill. */
+[data-mode="light"] [data-avatar="amber"] { --avatar-ink: var(--ink); }
 
 .avatar-lg {
     width: 64px;
@@ -2924,7 +3354,7 @@ html[data-theme="light"] [data-avatar="amber"] { --avatar-ink: var(--ink); }
     padding: 1.75rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
     background: var(--surface);
     color: var(--ink);
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-bottom: 0;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     box-shadow: 0 -12px 32px color-mix(in srgb, var(--shadow) 50%, transparent);
@@ -2954,7 +3384,7 @@ html[data-theme="light"] [data-avatar="amber"] { --avatar-ink: var(--ink); }
         width: 20rem;
         max-height: calc(100dvh - 24px);
         padding: 1rem;
-        border-bottom: 1px solid var(--slate);
+        border-bottom: var(--border-w) solid var(--slate);
         border-radius: var(--radius-lg);
         box-shadow: 12px 16px 40px color-mix(in srgb, var(--shadow) 55%, transparent);
         transform-origin: bottom left;
@@ -3022,7 +3452,7 @@ html[data-theme="light"] [data-avatar="amber"] { --avatar-ink: var(--ink); }
     display: grid;
     gap: 0.15rem;
     padding-top: 0.5rem;
-    border-top: 1px solid var(--line);
+    border-top: var(--border-w) solid var(--line);
 }
 
 .profile-item {
@@ -3071,7 +3501,7 @@ html[data-theme="light"] [data-avatar="amber"] { --avatar-ink: var(--ink); }
 /* "Sign in" is not ready yet: muted text, a dashed edge and the words
    "Not available yet" all say so. It stays focusable so it can explain itself. */
 .profile-item-signin {
-    border: 1px dashed var(--slate);
+    border: var(--border-w) dashed var(--slate);
     color: var(--muted);
     cursor: not-allowed;
 }
@@ -3135,7 +3565,7 @@ html[data-theme="light"] [data-avatar="amber"] { --avatar-ink: var(--ink); }
     padding: 0.6rem 0.75rem;
     background: var(--surface);
     color: var(--ink);
-    border: 1px solid var(--slate);
+    border: var(--border-w) solid var(--slate);
     border-radius: var(--radius-sm);
     font: inherit;
     resize: vertical;

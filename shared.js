@@ -43,7 +43,8 @@
     igdbCache: 'omniplay.igdbCache.v1',
     seedCovers: 'omniplay.seedCovers.v1',
     motion: 'omniplay.motion.v1',
-    theme: 'omniplay.theme.v1',
+    theme: 'omniplay.theme.v1', // colour family: midnight, arcade, forest, ocean, sunset, contrast
+    mode: 'omniplay.mode.v1',   // light/dark choice: system, light or dark
     view: 'omniplay.view.v1',
     profile: 'omniplay.profile.v1',
   });
@@ -105,6 +106,7 @@
     'star': 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
     'edit': 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4',
     'moon': 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+    'check': 'M5 12.5l4.5 4.5L19 7',
     'cloud': 'M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.2 4.4 4.4 0 0 0 7 18z',
     'sun': 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4',
   });
@@ -229,7 +231,7 @@
        'games'     { reason: 'sync' | 'update' | 'replace' }  data changed outside the page's own code
        'coverBatch' { running }                               a batch IGDB lookup started / ended
        'motion'    { pref, reduced }                          reduced-motion setting resolved
-       'theme'     { pref, theme }                            colour theme resolved ('light' | 'dark')
+       'theme'     { pref, mode, family }                     theme or light/dark mode resolved
        'rail'      { collapsed }                              desktop sidebar changed
        'view'      {}                                         library grid/list changed in another tab
        'profile'   { reason: 'save' | 'sync' | 'replace' }    the local profile changed
@@ -292,49 +294,114 @@
   })();
 
   /* ----------------------------------------------------------------------
-     COLOUR THEME — works exactly like motion above.
-       'system' -> follow the device (prefers-color-scheme)
-       'light'  -> always light
-       'dark'   -> always dark
-     The answer is written to <html data-theme="light|dark">, and main.css
-     swaps the colour tokens for html[data-theme="light"].
-     A tiny inline script in each page's <head> sets data-theme BEFORE the
-     first paint (this deferred file runs too late for that), so a light-mode
-     user never sees a dark flash. This module takes over from there.
+     COLOUR THEME + LIGHT/DARK MODE — two separate settings that combine.
+       family (omniplay.theme.v1): which colour family, e.g. 'forest'
+       mode   (omniplay.mode.v1):  'system' follows the device
+                                   (prefers-color-scheme), or 'light' / 'dark'
+     They are written to <html data-theme="forest" data-mode="dark">, and
+     main.css has one block of colour tokens per combination.
+     A tiny inline script in each page's <head> sets both BEFORE the first
+     paint (this deferred file runs too late for that), so nobody sees a flash
+     of the wrong colours. This module takes over from there.
+
+     Saved preferences from before colour families existed: back then
+     omniplay.theme.v1 held the light/dark choice. migrate() moves that value
+     to omniplay.mode.v1 and picks Midnight, the palette they were using.
      ---------------------------------------------------------------------- */
   const theme = (() => {
     const query = window.matchMedia('(prefers-color-scheme: light)');
     const PREFS = ['system', 'light', 'dark'];
+    const FAMILIES = Object.freeze([
+      Object.freeze({ id: 'midnight', name: 'Midnight' }),
+      Object.freeze({ id: 'arcade', name: 'Arcade' }),
+      Object.freeze({ id: 'forest', name: 'Forest' }),
+      Object.freeze({ id: 'ocean', name: 'Ocean' }),
+      Object.freeze({ id: 'sunset', name: 'Sunset' }),
+      Object.freeze({ id: 'contrast', name: 'High Contrast' }),
+    ]);
+    const FAMILY_IDS = FAMILIES.map((f) => f.id);
+    const FADE_MS = 300; // a little longer than the 250ms CSS fade
     let current = 'dark';
+    let family = 'midnight';
+    let applied = false; // the first apply() only takes over from the <head> script: no fade
+    let fadeTimer = 0;
+
+    function migrate() {
+      const old = storage.get(KEYS.theme);
+      if (!PREFS.includes(old)) return;
+      if (!PREFS.includes(storage.get(KEYS.mode))) storage.set(KEYS.mode, old);
+      storage.set(KEYS.theme, 'midnight');
+    }
 
     function getPref() {
+      const value = storage.get(KEYS.mode);
+      if (PREFS.includes(value)) return value;
+      const old = storage.get(KEYS.theme); // storage was full during migrate()
+      return PREFS.includes(old) ? old : 'system';
+    }
+
+    function getFamily() {
       const value = storage.get(KEYS.theme);
-      return PREFS.includes(value) ? value : 'system';
+      return FAMILY_IDS.includes(value) ? value : 'midnight';
+    }
+
+    /** Fade the colours for a moment, unless motion is reduced. */
+    function fade() {
+      if (motion.isReduced()) return;
+      const root = document.documentElement;
+      root.classList.add('theme-fade');
+      clearTimeout(fadeTimer);
+      fadeTimer = setTimeout(() => root.classList.remove('theme-fade'), FADE_MS);
     }
 
     function apply() {
       const pref = getPref();
-      current = pref === 'system' ? (query.matches ? 'light' : 'dark') : pref;
-      document.documentElement.dataset.theme = current;
-      emit('theme', { pref, theme: current });
+      const nextMode = pref === 'system' ? (query.matches ? 'light' : 'dark') : pref;
+      const nextFamily = getFamily();
+      const root = document.documentElement;
+      const changed = root.dataset.mode !== nextMode || root.dataset.theme !== nextFamily;
+      if (changed && applied) fade();
+      current = nextMode;
+      family = nextFamily;
+      root.dataset.mode = current;
+      root.dataset.theme = family;
+      applied = true;
+      emit('theme', { pref, mode: current, family });
     }
 
     function setPref(value) {
       if (!PREFS.includes(value)) return false;
+      const ok = storage.set(KEYS.mode, value);
+      apply();
+      return ok;
+    }
+
+    function setFamily(value) {
+      if (!FAMILY_IDS.includes(value)) return false;
       const ok = storage.set(KEYS.theme, value);
       apply();
       return ok;
     }
 
+    const nameOf = (id) => (FAMILIES.find((f) => f.id === id) || FAMILIES[0]).name;
+
     if (typeof query.addEventListener === 'function') query.addEventListener('change', apply);
+    migrate();
     apply();
 
     return {
-      get: () => current,
+      FAMILIES,
+      get: () => current,          // the mode showing now: 'light' | 'dark'
+      getFamily: () => family,     // the colour family showing now
+      nameOf,
+      isPref: (value) => PREFS.includes(value),
+      isFamily: (value) => FAMILY_IDS.includes(value),
       systemPrefersLight: () => query.matches,
       getPref,
       setPref,
-      // The sidebar button flips to the opposite of what is showing right now.
+      setFamily,
+      // The sidebar button flips the mode only, never the family:
+      // Forest dark becomes Forest light.
       toggle: () => setPref(current === 'light' ? 'dark' : 'light'),
       apply,
     };
@@ -3146,7 +3213,7 @@
       if (all || e.key === KEYS.games) data.syncFromStorage();
       if (all || e.key === KEYS.rail) nav.syncRail();
       if (all || e.key === KEYS.motion) motion.apply();
-      if (all || e.key === KEYS.theme) theme.apply();
+      if (all || e.key === KEYS.theme || e.key === KEYS.mode) theme.apply();
       if (all || e.key === KEYS.view) emit('view', {});
       if (all || e.key === KEYS.profile) profile.syncFromStorage();
     });

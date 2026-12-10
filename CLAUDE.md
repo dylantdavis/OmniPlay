@@ -19,7 +19,8 @@ Front-end-only game-library dashboard. Vanilla HTML, CSS and JavaScript: no fram
 - Platform filters match when ANY of a game's platforms matches. Use the helpers in `shared.js` (`onPlatform`, `platformMatches`, `platformText`, `platformWords`, `isCrossPlatform`).
 - Statuses: `backlog`, `in-progress`, `completed`.
 - All loading goes through `sanitizeGame()` in `shared.js`. A new field gets a safe default there, so old saves migrate without losing anything.
-- Other keys: `omniplay.rail.v1`, `omniplay.motion.v1`, `omniplay.theme.v1`, `omniplay.view.v1`, `omniplay.igdbCache.v1`, `omniplay.seedCovers.v1`, `omniplay.profile.v1`.
+- Other keys: `omniplay.rail.v1`, `omniplay.motion.v1`, `omniplay.theme.v1`, `omniplay.mode.v1`, `omniplay.view.v1`, `omniplay.igdbCache.v1`, `omniplay.seedCovers.v1`, `omniplay.profile.v1`.
+- `omniplay.theme.v1` holds the colour family (`midnight` default, `arcade`, `forest`, `ocean`, `sunset`, `contrast`); `omniplay.mode.v1` holds `system`, `light` or `dark`. Older saves kept light/dark in `omniplay.theme.v1`; `OmniPlay.theme` migrates them. Settings → Export includes `theme` and `mode`; Import restores them when present.
 - The local profile `{ displayName, avatarColor, favoritePlatform, bio }` lives in the profile module in `shared.js` and loads through `sanitizeProfile()`. UI code only uses `OmniPlay.profile` and the `'profile'` event, so a Firebase account can replace the module later. Settings → Export includes it as `profile`; Import restores it when present.
 - Cross-tab sync uses the `storage` event. Pages listen with `OmniPlay.on('games', …)` and re-render.
 
@@ -38,7 +39,8 @@ Front-end-only game-library dashboard. Vanilla HTML, CSS and JavaScript: no fram
   - `--night`, `--surface`, `--raised`, `--line`, `--ink`, `--muted`
   - `--accent`, `--progress`, `--done`, `--danger`
   - `--slate`, `--mint`, `--forest`, `--paper`
-- Borders that identify controls use `--slate`, not `--line`.
+- Borders that identify controls use `--slate`, not `--line`. Border widths use `var(--border-w)` and focus rings `var(--focus-w)` (High Contrast raises both).
+- `<html>` carries `data-theme` (colour family) and `data-mode` (light/dark). Each of the 12 combinations is one `[data-theme][data-mode]` block in `main.css` that sets every token. After changing one, run `node tools/check-contrast.mjs` (WCAG AA for every combination).
 - CSS is mobile first: base styles target small screens, and `min-width` queries add larger layouts. The sidebar is a drawer under 800px and an icon rail from 800px up.
 
 ## Accessibility (WCAG 2.2 AA)
