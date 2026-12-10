@@ -136,7 +136,8 @@
      ====================================================================== */
   function exportLibrary() {
     const games = data.snapshot();
-    const payload = { app: 'OmniPlay', version: 1, exportedAt: new Date().toISOString(), games };
+    // The profile rides along in the same file. Older files simply don't have it.
+    const payload = { app: 'OmniPlay', version: 1, exportedAt: new Date().toISOString(), games, profile: OP.profile.get() };
     const stamp = new Date().toISOString().slice(0, 10);
     const filename = `omniplay-library-${stamp}.json`;
     try {
@@ -147,7 +148,7 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      confirmChange(`Exported ${OP.plural(games.length, 'game')} to ${filename}.`);
+      confirmChange(`Exported ${OP.plural(games.length, 'game')} and your profile to ${filename}.`);
     } catch (_) {
       OP.showToast({ type: 'error', message: "Couldn't create the export file in this browser." });
     }
@@ -176,8 +177,11 @@
    *      platforms and status must be from our lists, and covers must be
    *      http(s) links. Old exports with a single "platform" are turned into
    *      a one-item platforms list. Entries without a title are skipped and counted.
-   *   5. Show a confirm dialog with the numbers. Nothing changes until "Replace".
-   *   6. After replacing, Undo puts the old library back.
+   *   5. If the file has a "profile" object (exports made since profiles
+   *      were added), clean it with the same sanitizeProfile() used on load.
+   *      Older files have no profile, and the current one is left alone.
+   *   6. Show a confirm dialog with the numbers. Nothing changes until "Replace".
+   *   7. After replacing, Undo puts the old library (and profile) back.
    * The data only ever reaches the page through textContent, never innerHTML.
    */
   async function onImportFile() {
@@ -216,10 +220,14 @@
       }
       const skipped = list.length - clean.length;
       const current = data.all().length;
+      const hasProfile = Boolean(parsed && !Array.isArray(parsed) && parsed.profile
+        && typeof parsed.profile === 'object' && !Array.isArray(parsed.profile));
+      const newProfile = hasProfile ? OP.profile.sanitize(parsed.profile) : null;
       const ok = await OP.confirmDialog({
         title: 'Replace your library?',
         message: `This replaces your ${OP.plural(current, 'game')} with ${OP.plural(clean.length, 'game')} from “${file.name}”.`
           + (skipped ? ` ${OP.plural(skipped, 'entry', 'entries')} couldn't be used and will be skipped.` : '')
+          + (newProfile ? ` Your profile will be replaced with “${newProfile.displayName}” from the file.` : '')
           + ' You can undo this right after.',
         confirmLabel: 'Replace library',
         danger: true,
@@ -227,12 +235,16 @@
       if (!ok) { OP.announce('Import cancelled. Your library was not changed'); return; }
 
       const previous = data.snapshot();
+      const previousProfile = OP.profile.get();
       if (!data.replaceAll(clean)) return; // the storage error toast already explained
-      confirmChange(`Imported ${OP.plural(clean.length, 'game')}.${skipped ? ` Skipped ${skipped}.` : ''}`, {
+      if (newProfile) OP.profile.replace(newProfile);
+      const what = `${OP.plural(clean.length, 'game')}${newProfile ? ' and your profile' : ''}`;
+      confirmChange(`Imported ${what}.${skipped ? ` Skipped ${skipped}.` : ''}`, {
         actionLabel: 'Undo',
         duration: OP.UNDO_MS + 4000,
         onAction: () => {
           data.replaceAll(previous);
+          if (newProfile) OP.profile.replace(previousProfile);
           confirmChange('Import undone. Your previous library is back.');
         },
       });

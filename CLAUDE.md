@@ -19,7 +19,8 @@ Front-end-only game-library dashboard. Vanilla HTML, CSS and JavaScript: no fram
 - Platform filters match when ANY of a game's platforms matches. Use the helpers in `shared.js` (`onPlatform`, `platformMatches`, `platformText`, `platformWords`, `isCrossPlatform`).
 - Statuses: `backlog`, `in-progress`, `completed`.
 - All loading goes through `sanitizeGame()` in `shared.js`. A new field gets a safe default there, so old saves migrate without losing anything.
-- Other keys: `omniplay.rail.v1`, `omniplay.motion.v1`, `omniplay.theme.v1`, `omniplay.view.v1`, `omniplay.igdbCache.v1`, `omniplay.seedCovers.v1`.
+- Other keys: `omniplay.rail.v1`, `omniplay.motion.v1`, `omniplay.theme.v1`, `omniplay.view.v1`, `omniplay.igdbCache.v1`, `omniplay.seedCovers.v1`, `omniplay.profile.v1`.
+- The local profile `{ displayName, avatarColor, favoritePlatform, bio }` lives in the profile module in `shared.js` and loads through `sanitizeProfile()`. UI code only uses `OmniPlay.profile` and the `'profile'` event, so a Firebase account can replace the module later. Settings → Export includes it as `profile`; Import restores it when present.
 - Cross-tab sync uses the `storage` event. Pages listen with `OmniPlay.on('games', …)` and re-render.
 
 ## Coding rules

@@ -68,8 +68,12 @@
             </ul>
         </nav>
 
-        <!-- No profile page exists yet, so Profile opens Settings (it was href="#"). -->
-        <a href="settings.html" class="profile-btn">Profile</a>
+        <!-- Profile menu button. shared.js fills in the avatar initials and colour,
+             keeps aria-label in sync with the display name, and builds the menu. -->
+        <button type="button" class="profile-btn" aria-haspopup="menu" aria-expanded="false"
+            aria-controls="profile-menu" aria-label="Profile menu for Player">
+            <span class="avatar profile-btn-avatar" aria-hidden="true" data-avatar="mint">P</span>
+        </button>
     </aside>
 
     <div class="scrim" aria-hidden="true"></div>

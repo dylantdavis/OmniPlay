@@ -116,24 +116,30 @@ a {
 
 .profile-btn {
     align-self: flex-start;
-    display: grid;
-    place-items: center;
-    width: 48px;
-    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 44px;
+    min-height: 44px;
     margin-left: 0.5rem;
-    border-radius: 50%;
-    background: var(--raised);
-    border: 2px solid var(--line);
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 999px;
     color: var(--ink);
-    font-size: 0.62rem;
+    font: inherit;
     font-weight: 600;
-    text-decoration: none;
-    transition: border-color 0.15s, background 0.15s;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
 }
 
-.profile-btn:hover {
+/* Hover and "menu open": the avatar's ring turns accent, and gets thicker,
+   so the change isn't shown by colour alone. */
+.profile-btn:hover .avatar,
+.profile-btn[aria-expanded="true"] .avatar {
     border-color: var(--accent);
-    background: var(--line);
+    box-shadow: inset 0 0 0 2px var(--accent); /* inside, so the pill's overflow can't clip it */
 }
 
 /* ---------- Main / dashboard ---------- */
@@ -586,8 +592,6 @@ body.is-resizing {
     flex: none;
     align-self: center; /* line up with the theme button in the top bar */
     margin-left: 0;
-    width: 44px;
-    height: 44px;
 }
 
 /* ---------- Drawer (mobile) ---------- */
@@ -1114,8 +1118,6 @@ div.search-bar > button {
     .profile-btn {
         align-self: flex-start;
         margin-left: 0.5rem;
-        width: 48px;
-        height: 48px;
     }
 
     /* Collapsed rail: icons only. Labels stay in the DOM (clipped) for screen readers. */
@@ -2794,4 +2796,352 @@ html[data-motion="reduce"] .game-card .card-body {
         -webkit-backdrop-filter: blur(4px);
         backdrop-filter: blur(4px);
     }
+}
+
+/* ==========================================================================
+   Profile: avatar, sidebar button, profile menu, Edit profile dialog
+   ========================================================================== */
+
+/* ---------- Avatar circle ----------
+   shared.js sets data-avatar to one of six colour names. Each pairs a fill
+   with a text colour from the palette that stays at 4.5:1 or better in both
+   themes. The --slate ring outlines every avatar, so even a fill close to
+   the background still reads as a button.                                  */
+.avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 2px solid var(--slate);
+    background: var(--avatar-bg, var(--mint));
+    color: var(--avatar-ink, var(--night));
+    font-family: var(--font-display);
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    user-select: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+[data-avatar="mint"]   { --avatar-bg: var(--mint);     --avatar-ink: var(--night); }
+[data-avatar="amber"]  { --avatar-bg: var(--progress); --avatar-ink: var(--night); }
+[data-avatar="slate"]  { --avatar-bg: var(--slate);    --avatar-ink: var(--night); }
+[data-avatar="forest"] { --avatar-bg: var(--forest);   --avatar-ink: var(--paper); }
+[data-avatar="coral"]  { --avatar-bg: var(--danger);   --avatar-ink: var(--night); }
+[data-avatar="ink"]    { --avatar-bg: var(--ink);      --avatar-ink: var(--night); }
+
+/* Light theme: --night turns light, which is too faint on the amber fill. */
+html[data-theme="light"] [data-avatar="amber"] { --avatar-ink: var(--ink); }
+
+.avatar-lg {
+    width: 64px;
+    height: 64px;
+    border-width: 3px;
+    font-size: 1.45rem;
+}
+
+/* ---------- Sidebar button ---------- */
+.profile-btn-name {
+    display: none; /* the mobile top bar only has room for the circle */
+}
+
+@media (min-width: 800px) {
+    /* Expanded rail: avatar + name in a pill. Collapsed: just the circle. */
+    .profile-btn {
+        max-width: calc(100% - 2px);
+        padding-right: 1rem;
+        overflow: hidden;
+        transition: background 0.15s, max-width 0.5s var(--ease-glide), padding 0.5s var(--ease-glide);
+    }
+
+    .profile-btn:hover,
+    .profile-btn[aria-expanded="true"] {
+        background: var(--raised);
+    }
+
+    .profile-btn-avatar {
+        width: 48px;
+        height: 48px;
+        font-size: 1.05rem;
+    }
+
+    .profile-btn-name {
+        display: block;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        transition: opacity 0.3s ease 0.2s, transform 0.4s var(--ease-glide) 0.2s, filter 0.3s ease 0.2s;
+    }
+
+    body[data-rail="collapsed"] .profile-btn {
+        max-width: 48px;
+        padding-right: 0;
+    }
+
+    body[data-rail="collapsed"] .profile-btn:hover,
+    body[data-rail="collapsed"] .profile-btn[aria-expanded="true"] {
+        background: none; /* the ring on the avatar is enough in the rail */
+    }
+
+    body[data-rail="collapsed"] .profile-btn-name {
+        opacity: 0;
+        transform: translate3d(-8px, 0, 0);
+        filter: blur(3px);
+        transition: opacity 0.15s ease, transform 0.2s ease, filter 0.15s ease;
+    }
+}
+
+/* ---------- Profile menu ----------
+   Small screens: a bottom sheet over a dimmed, blurred page.
+   800px and up: a popover beside the sidebar (shared.js sets left/bottom). */
+.profile-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 58;
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+}
+
+@supports (backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px)) {
+    .profile-backdrop {
+        -webkit-backdrop-filter: blur(4px);
+        backdrop-filter: blur(4px);
+    }
+}
+
+.profile-panel {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 59; /* above the sidebar (40), below toasts (100) */
+    display: grid;
+    gap: 1rem;
+    max-height: 85dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 1.75rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--slate);
+    border-bottom: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: 0 -12px 32px color-mix(in srgb, var(--shadow) 50%, transparent);
+}
+
+.profile-panel[hidden],
+.profile-backdrop[hidden] {
+    display: none;
+}
+
+/* The little grab bar says "this is a sheet". Decoration only. */
+.profile-panel[data-layout="sheet"]::before {
+    content: "";
+    position: absolute;
+    top: 0.6rem;
+    left: 50%;
+    width: 40px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--slate);
+    transform: translateX(-50%);
+}
+
+@media (min-width: 800px) {
+    .profile-panel {
+        inset: auto auto 12px 88px; /* replaced by shared.js; this is just a safe start */
+        width: 20rem;
+        max-height: calc(100dvh - 24px);
+        padding: 1rem;
+        border-bottom: 1px solid var(--slate);
+        border-radius: var(--radius-lg);
+        box-shadow: 12px 16px 40px color-mix(in srgb, var(--shadow) 55%, transparent);
+        transform-origin: bottom left;
+    }
+}
+
+.profile-menu-head {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+}
+
+.profile-menu-who {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
+}
+
+.profile-menu-name {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.2rem;
+    font-weight: 700;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.profile-menu-bio,
+.profile-menu-fav {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.profile-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin: 0;
+}
+
+.profile-stat {
+    padding: 0.5rem 0.75rem;
+    background: var(--raised);
+    border-radius: var(--radius-sm);
+}
+
+.profile-stat dt {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.profile-stat dd {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.profile-menu-items {
+    display: grid;
+    gap: 0.15rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--line);
+}
+
+.profile-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 44px;
+    padding: 0.5rem 0.75rem;
+    background: none;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 500;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.profile-item:hover,
+.profile-item:focus-visible {
+    background: var(--raised);
+}
+
+.profile-item:focus-visible {
+    outline-offset: -3px;
+}
+
+.profile-item .nav-icon {
+    color: var(--muted);
+}
+
+.profile-item-text {
+    display: grid;
+    gap: 0.1rem;
+    min-width: 0;
+}
+
+.profile-sep {
+    height: 1px;
+    margin: 0.35rem 0;
+    background: var(--line);
+}
+
+/* "Sign in" is not ready yet: muted text, a dashed edge and the words
+   "Not available yet" all say so. It stays focusable so it can explain itself. */
+.profile-item-signin {
+    border: 1px dashed var(--slate);
+    color: var(--muted);
+    cursor: not-allowed;
+}
+
+.profile-item-note {
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 400;
+}
+
+/* ---------- Edit profile dialog ---------- */
+.dialog-form {
+    padding: 1.5rem;
+}
+
+/* animate() in shared.js opens this dialog, so skip the shared CSS keyframes. */
+.profile-dialog[open] {
+    animation: none;
+}
+
+.profile-dialog-head {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.profile-dialog-head h2 {
+    margin: 0;
+    font-family: var(--font-display);
+}
+
+.avatar-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+}
+
+@media (min-width: 480px) {
+    .avatar-options {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.avatar-group .choice {
+    font-weight: 400;
+}
+
+.avatar-group[data-invalid] .choice {
+    border: 2px solid var(--danger);
+}
+
+.avatar-swatch {
+    width: 24px;
+    height: 24px;
+}
+
+.game-dialog textarea {
+    width: 100%;
+    min-height: 5.5rem;
+    padding: 0.6rem 0.75rem;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--slate);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    resize: vertical;
+}
+
+.char-count {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
 }

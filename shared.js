@@ -22,10 +22,11 @@
      5. Connect + announcer
      6. Toasts
      7. Game data (load, migrate, save, cross-tab sync)
+     7b. Profile (local profile data; Firebase can replace it later)
      8. IGDB client (cover art + game details, through the OmniPlay Cloudflare Worker)
      9. Navigation (logo toggle, drawer, rail, focus trap, swipe)
     10. Cards (build, FLIP render, counters, tilt, card actions, celebration)
-    11. Dialogs (Add/Edit game, game details, confirm)
+    11. Dialogs (Add/Edit game, game details, confirm, Edit profile) + profile menu
     12. Page helpers (entrance, ripple, global keys)
     13. Start + public API
    ========================================================================== */
@@ -44,6 +45,7 @@
     motion: 'omniplay.motion.v1',
     theme: 'omniplay.theme.v1',
     view: 'omniplay.view.v1',
+    profile: 'omniplay.profile.v1',
   });
   // Cover art used to come from RAWG, with the user's own API key. Everything
   // now comes from IGDB, so these old keys are deleted on start-up: there is no
@@ -68,6 +70,19 @@
     'completed': { label: 'Completed', icon: '✓' },
   });
 
+  /* Avatar colours for the profile. Each one is built from existing CSS
+     variables in main.css ([data-avatar="mint"] and so on), so it follows the
+     light and dark themes. The name is always shown next to the swatch, so
+     colour is never the only way to tell them apart. */
+  const AVATAR_COLORS = Object.freeze([
+    Object.freeze({ key: 'mint', label: 'Mint' }),
+    Object.freeze({ key: 'amber', label: 'Amber' }),
+    Object.freeze({ key: 'slate', label: 'Slate' }),
+    Object.freeze({ key: 'forest', label: 'Forest' }),
+    Object.freeze({ key: 'coral', label: 'Coral' }),
+    Object.freeze({ key: 'ink', label: 'Ink' }),
+  ]);
+
   const SEED_GAMES = Object.freeze([
     { title: 'Elden Ring', platforms: ['PC', 'PlayStation', 'Xbox'], status: 'in-progress' },
     { title: 'God of War Ragnarök', platforms: ['PlayStation'], status: 'completed' },
@@ -90,6 +105,7 @@
     'star': 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
     'edit': 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4',
     'moon': 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+    'cloud': 'M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.2 4.4 4.4 0 0 0 7 18z',
     'sun': 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4',
   });
 
@@ -216,6 +232,7 @@
        'theme'     { pref, theme }                            colour theme resolved ('light' | 'dark')
        'rail'      { collapsed }                              desktop sidebar changed
        'view'      {}                                         library grid/list changed in another tab
+       'profile'   { reason: 'save' | 'sync' | 'replace' }    the local profile changed
      ====================================================================== */
   const listeners = new Map();
   function on(event, fn) {
@@ -763,6 +780,120 @@
       snapshot, sanitizeList, seedGames, syncFromStorage,
     };
   })();
+
+  /* ======================================================================
+     7b. PROFILE (local, one per browser)
+     Stored under omniplay.profile.v1 as
+       { displayName, avatarColor, favoritePlatform, bio }.
+     Like games, every load goes through sanitizeProfile(), so a missing,
+     broken or old value just falls back to the defaults below.
+
+     ONE DOOR IN, ONE DOOR OUT: the menu and the Edit dialog only ever call
+     profile.get(), profile.save() and listen for the 'profile' event. A future
+     Firebase account can replace the inside of this module (load from the
+     account instead of localStorage) without touching any of the UI code.
+     ====================================================================== */
+  const PROFILE_LIMITS = Object.freeze({ displayName: 30, bio: 120 });
+
+  const profile = (() => {
+    const DEFAULTS = Object.freeze({ displayName: 'Player', avatarColor: 'mint', favoritePlatform: '', bio: '' });
+    const COLOR_KEYS = AVATAR_COLORS.map((c) => c.key);
+    let current = { ...DEFAULTS };
+    let warnedSave = false;
+
+    /** One line of plain text: no control characters, single spaces, trimmed, cut to max. */
+    const cleanLine = (value, max) => (typeof value === 'string'
+      ? value.replace(/[\u0000-\u001F\u007F]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim()
+      : '');
+
+    function sanitizeProfile(raw) {
+      const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+      return {
+        displayName: cleanLine(src.displayName, PROFILE_LIMITS.displayName) || DEFAULTS.displayName,
+        avatarColor: COLOR_KEYS.includes(src.avatarColor) ? src.avatarColor : DEFAULTS.avatarColor,
+        favoritePlatform: PLATFORMS.includes(src.favoritePlatform) ? src.favoritePlatform : '',
+        bio: cleanLine(src.bio, PROFILE_LIMITS.bio),
+      };
+    }
+
+    function readStored() {
+      const raw = storage.get(KEYS.profile);
+      if (raw === null) return { ...DEFAULTS };
+      try { return sanitizeProfile(JSON.parse(raw)); } catch (_) { return { ...DEFAULTS }; } // bad JSON
+    }
+
+    function persist() {
+      const ok = storage.set(KEYS.profile, JSON.stringify(current));
+      if (!ok && !warnedSave) {
+        warnedSave = true;
+        showToast({
+          type: 'error',
+          message: "Couldn't save your profile in this browser. It will reset when you close the page.",
+          duration: 10000,
+        });
+      }
+      return ok;
+    }
+
+    function load() { current = readStored(); }
+
+    /** A copy, so nobody can change the profile without going through save(). */
+    const get = () => ({ ...current });
+
+    function save(fields) {
+      current = sanitizeProfile({ ...current, ...fields });
+      const ok = persist();
+      emit('profile', { reason: 'save' });
+      return { ok, profile: get() };
+    }
+
+    /** Import / undo: replace the whole profile (missing fields fall back to defaults). */
+    function replace(raw) {
+      current = sanitizeProfile(raw);
+      const ok = persist();
+      emit('profile', { reason: 'replace' });
+      return ok;
+    }
+
+    /** Another tab saved a profile (see setupStorageSync). */
+    function syncFromStorage() {
+      current = readStored();
+      emit('profile', { reason: 'sync' });
+    }
+
+    /**
+     * Placeholder for "Sign in to sync across devices". Firebase Google
+     * sign-in will go here later (for example signInWithPopup with a
+     * GoogleAuthProvider), then load() can read the account's profile.
+     * Until then it always reports "not available yet".
+     */
+    const signIn = () => Promise.resolve({ ok: false, reason: 'unavailable' });
+
+    return { load, get, save, replace, sanitizeProfile, syncFromStorage, signIn, isSignedIn: () => false };
+  })();
+
+  /** "Ada Lovelace" -> "AL", "Player" -> "P". Reuses the same rule as cover tiles. */
+  const profileInitials = (name) => initials(name || 'Player');
+
+  /**
+   * One avatar circle. Used by the sidebar button, the menu and the Edit
+   * dialog's preview, so they always look the same. It is decorative
+   * (aria-hidden); the name is always given in text nearby.
+   */
+  function buildAvatar(p, className = '') {
+    return h('span', {
+      class: `avatar ${className}`.trim(),
+      'aria-hidden': 'true',
+      dataset: { avatar: p.avatarColor },
+      text: profileInitials(p.displayName),
+    });
+  }
+
+  function paintAvatar(el, p) {
+    if (!el) return;
+    el.dataset.avatar = p.avatarColor;
+    el.textContent = profileInitials(p.displayName);
+  }
 
   /* ======================================================================
      8. IGDB CLIENT (cover art + game details)
@@ -2471,6 +2602,452 @@
     });
   }
 
+  /* ---------- Edit profile dialog (built the first time it is needed) ----------
+     Same validation pattern as the Add Game dialog: every field has an error
+     line linked with aria-describedby, invalid fields get aria-invalid, and
+     focus jumps to the first problem. The avatar at the top is a live preview. */
+  const profileDialog = (() => {
+    const ui = {};
+    let built = false;
+    let opener = null;
+    let atLimit = false; // so "at the limit" is announced once, not on every key
+
+    const colorRadios = () => [...ui.colors.querySelectorAll('input[type="radio"]')];
+    const errorEl = {};
+
+    function field(labelText, control, { required = false, hint = null, key }) {
+      const error = h('p', { class: 'field-error', id: `profile-${key}-error`, hidden: true });
+      errorEl[key] = error;
+      const ids = [hint && hint.id, error.id].filter(Boolean).join(' ');
+      control.setAttribute('aria-describedby', ids);
+      return h('div', { class: 'field' },
+        h('label', { for: control.id }, labelText, ' ',
+          h('span', { class: required ? 'req' : 'opt', text: required ? '(required)' : '(optional)' })),
+        control, hint, error);
+    }
+
+    function build() {
+      ui.preview = buildAvatar(profile.get(), 'avatar-lg');
+      ui.name = h('input', {
+        type: 'text', id: 'profile-name', name: 'displayName', maxlength: String(PROFILE_LIMITS.displayName),
+        autocomplete: 'nickname', required: true, spellcheck: 'false',
+      });
+      const nameHint = h('p', { class: 'field-hint', id: 'profile-name-hint', text: `Up to ${PROFILE_LIMITS.displayName} characters. Your initials make the avatar.` });
+
+      // Radio group: each swatch has its colour name written next to it.
+      ui.colors = h('fieldset', { class: 'choice-group avatar-group', id: 'profile-colors' },
+        h('legend', { text: 'Avatar color' }),
+        h('div', { class: 'avatar-options' }, ...AVATAR_COLORS.map((c) => h('label', { class: 'choice' },
+          h('input', { type: 'radio', name: 'avatarColor', value: c.key }),
+          h('span', { class: 'avatar avatar-swatch', 'aria-hidden': 'true', dataset: { avatar: c.key } }),
+          h('span', { text: c.label })))));
+      errorEl.avatarColor = h('p', { class: 'field-error', id: 'profile-avatarColor-error', hidden: true });
+      ui.colors.setAttribute('aria-describedby', errorEl.avatarColor.id);
+      ui.colors.append(errorEl.avatarColor);
+
+      ui.platform = h('select', { id: 'profile-platform', name: 'favoritePlatform' },
+        h('option', { value: '', text: 'No favorite' }),
+        ...PLATFORMS.map((p) => h('option', { value: p, text: p })));
+
+      ui.bio = h('textarea', { id: 'profile-bio', name: 'bio', rows: '3', maxlength: String(PROFILE_LIMITS.bio) });
+      ui.count = h('p', { class: 'field-hint char-count', id: 'profile-bio-count' });
+
+      ui.cancel = h('button', { type: 'button', class: 'btn btn-secondary', text: 'Cancel' });
+      ui.form = h('form', { class: 'dialog-form', novalidate: true },
+        h('div', { class: 'profile-dialog-head' }, ui.preview, h('h2', { id: 'profile-dialog-title', text: 'Edit profile' })),
+        field('Display name', ui.name, { required: true, hint: nameHint, key: 'displayName' }),
+        h('div', { class: 'field' }, ui.colors),
+        field('Favorite platform', ui.platform, { key: 'favoritePlatform' }),
+        field('Bio', ui.bio, { hint: ui.count, key: 'bio' }),
+        h('div', { class: 'dialog-actions' }, ui.cancel,
+          h('button', { type: 'submit', class: 'btn btn-primary', text: 'Save profile' })));
+
+      ui.dialog = h('dialog', { class: 'game-dialog profile-dialog', 'aria-labelledby': 'profile-dialog-title' }, ui.form);
+      document.body.append(ui.dialog);
+
+      ui.form.addEventListener('submit', onSubmit);
+      ui.name.addEventListener('input', () => { setError('displayName', ''); updatePreview(); });
+      ui.colors.addEventListener('change', () => { setError('avatarColor', ''); updatePreview(); });
+      ui.bio.addEventListener('input', () => { setError('bio', ''); updateCount(); });
+      ui.cancel.addEventListener('click', () => ui.dialog.close('cancel'));
+      ui.dialog.addEventListener('click', (e) => { if (e.target === ui.dialog) ui.dialog.close('cancel'); });
+      ui.dialog.addEventListener('close', onClose);
+      built = true;
+    }
+
+    function setError(key, message) {
+      const error = errorEl[key];
+      if (error) { error.textContent = message || ''; error.hidden = !message; }
+      if (key === 'avatarColor') {
+        // aria-invalid isn't allowed on a fieldset, so the radios carry it (same as Platforms).
+        colorRadios().forEach((r) => (message ? r.setAttribute('aria-invalid', 'true') : r.removeAttribute('aria-invalid')));
+        ui.colors.toggleAttribute('data-invalid', Boolean(message));
+        return;
+      }
+      const control = { displayName: ui.name, favoritePlatform: ui.platform, bio: ui.bio }[key];
+      if (!control) return;
+      if (message) control.setAttribute('aria-invalid', 'true');
+      else control.removeAttribute('aria-invalid');
+    }
+
+    const checkedColor = () => { const r = colorRadios().find((x) => x.checked); return r ? r.value : ''; };
+
+    function updatePreview() {
+      paintAvatar(ui.preview, {
+        displayName: ui.name.value.trim() || 'Player',
+        avatarColor: checkedColor() || 'mint',
+      });
+    }
+
+    function updateCount() {
+      const n = ui.bio.value.length;
+      ui.count.textContent = `${n} of ${PROFILE_LIMITS.bio} characters`;
+      const full = n >= PROFILE_LIMITS.bio;
+      if (full && !atLimit) announce(`Bio is at the ${PROFILE_LIMITS.bio} character limit`);
+      atLimit = full;
+    }
+
+    function validate() {
+      const values = {
+        displayName: ui.name.value.replace(/\s+/g, ' ').trim(),
+        avatarColor: checkedColor(),
+        favoritePlatform: ui.platform.value,
+        bio: ui.bio.value.trim(),
+      };
+      const errors = {};
+      if (!values.displayName) errors.displayName = 'Enter a display name.';
+      else if (values.displayName.length > PROFILE_LIMITS.displayName) errors.displayName = `Use ${PROFILE_LIMITS.displayName} characters or fewer.`;
+      if (!AVATAR_COLORS.some((c) => c.key === values.avatarColor)) errors.avatarColor = 'Choose an avatar color.';
+      if (values.favoritePlatform && !PLATFORMS.includes(values.favoritePlatform)) errors.favoritePlatform = 'Choose a platform from the list.';
+      if (values.bio.length > PROFILE_LIMITS.bio) errors.bio = `Use ${PROFILE_LIMITS.bio} characters or fewer.`;
+
+      const order = [['displayName', ui.name], ['avatarColor', colorRadios()[0]], ['favoritePlatform', ui.platform], ['bio', ui.bio]];
+      let firstInvalid = null;
+      order.forEach(([key, control]) => {
+        setError(key, errors[key] || '');
+        if (errors[key] && !firstInvalid) firstInvalid = control;
+      });
+      return { ok: !firstInvalid, values, firstInvalid };
+    }
+
+    function onSubmit(e) {
+      e.preventDefault();
+      const result = validate();
+      if (!result.ok) { result.firstInvalid.focus(); return; }
+      const { ok } = profile.save(result.values);
+      ui.dialog.close('saved');
+      // If saving failed, profile.save() already showed an error toast that explains it.
+      if (ok) showToast({ message: 'Profile saved.', key: 'profile', duration: 4000 });
+    }
+
+    function onClose() {
+      const target = opener && opener.isConnected ? opener : null;
+      opener = null;
+      if (target) target.focus({ preventScroll: true });
+      else focusFallback();
+    }
+
+    function open(trigger) {
+      if (!built) build();
+      if (ui.dialog.open || typeof ui.dialog.showModal !== 'function') return;
+      opener = trigger || null;
+      const p = profile.get();
+      ['displayName', 'avatarColor', 'favoritePlatform', 'bio'].forEach((key) => setError(key, ''));
+      ui.name.value = p.displayName;
+      colorRadios().forEach((r) => { r.checked = r.value === p.avatarColor; });
+      ui.platform.value = p.favoritePlatform;
+      ui.bio.value = p.bio;
+      atLimit = p.bio.length >= PROFILE_LIMITS.bio;
+      updateCount();
+      updatePreview();
+      ui.dialog.showModal();
+      ui.name.focus();
+      ui.name.select();
+      animate(ui.dialog, [{ opacity: 0, transform: 'translateY(16px) scale(0.98)' }, { opacity: 1, transform: 'none' }],
+        { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
+
+    return { open, isOpen: () => Boolean(built && ui.dialog.open) };
+  })();
+
+  /* ---------- Profile menu (the avatar button at the bottom of the sidebar) ----------
+     A menu button (aria-haspopup="menu") that opens a small panel:
+       - next to the button on desktop (a popover),
+       - as a bottom sheet on small screens.
+     The panel shows the profile and some stats (plain text), then a list of
+     menu items. Only the items are in role="menu"; the menu is labelled by the
+     name and described by a one-sentence summary of the stats, so screen
+     readers hear it all when focus lands on the first item.
+     Keyboard: Up/Down/Home/End move, Escape or Tab closes, focus returns to
+     the button. Only one item is ever reachable with Tab ("roving tabindex"). */
+  const profileMenu = (() => {
+    const desktopQuery = window.matchMedia(DESKTOP_QUERY);
+    const ui = {};
+    let built = false;
+    let open = false;
+    let closeSeq = 0; // a newer open cancels an older close animation
+
+    const items = () => (ui.menu ? [...ui.menu.querySelectorAll('[role="menuitem"]')] : []);
+    const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+
+    /* ----- The sidebar button ----- */
+    function renderButton() {
+      if (!els.profile) return;
+      const p = profile.get();
+      els.profile.setAttribute('aria-label', `Profile menu for ${p.displayName}`);
+      paintAvatar(ui.btnAvatar, p);
+      if (ui.btnName) ui.btnName.textContent = p.displayName;
+    }
+
+    function setupButton() {
+      let btn = els.profile;
+      if (!btn) return false;
+      // Older page markup had a link here; swap it for a real button.
+      if (btn.tagName !== 'BUTTON') {
+        const replacement = h('button', { type: 'button', class: btn.className || 'profile-btn' });
+        btn.replaceWith(replacement);
+        btn = replacement;
+        els.profile = btn;
+      }
+      btn.type = 'button';
+      btn.setAttribute('aria-haspopup', 'menu');
+      btn.setAttribute('aria-expanded', 'false');
+      btn.setAttribute('aria-controls', 'profile-menu');
+      ui.btnAvatar = buildAvatar(profile.get(), 'profile-btn-avatar');
+      ui.btnName = h('span', { class: 'profile-btn-name', 'aria-hidden': 'true' });
+      btn.replaceChildren(ui.btnAvatar, ui.btnName);
+      renderButton();
+
+      // State lives in `open`, not the DOM, so rapid double-clicks just toggle cleanly.
+      btn.addEventListener('click', () => (open ? close() : show()));
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (!open) show({ focus: e.key === 'ArrowUp' ? 'last' : 'first' });
+          else focusItem(e.key === 'ArrowUp' ? items().length - 1 : 0);
+        }
+      });
+      return true;
+    }
+
+    /* ----- The panel ----- */
+    function stat(label) {
+      const value = h('dd', { text: '0' });
+      return { value, node: h('div', { class: 'profile-stat' }, h('dt', { text: label }), value) };
+    }
+
+    function menuItem(tag, label, pathData, props = {}) {
+      return h(tag, { role: 'menuitem', tabindex: '-1', class: 'profile-item', ...props },
+        icon(pathData, 'nav-icon'), h('span', { class: 'profile-item-text', text: label }));
+    }
+
+    function build() {
+      ui.backdrop = h('div', { class: 'profile-backdrop', hidden: true, 'aria-hidden': 'true' });
+      ui.avatar = buildAvatar(profile.get(), 'avatar-lg');
+      ui.name = h('p', { class: 'profile-menu-name', id: 'profile-menu-name' });
+      ui.bio = h('p', { class: 'profile-menu-bio', hidden: true });
+      ui.fav = h('p', { class: 'profile-menu-fav', hidden: true });
+      ui.summary = h('p', { class: 'sr-only', id: 'profile-menu-summary' });
+
+      ui.stats = {
+        total: stat('Games'), completed: stat('Completed'), pct: stat('Completion'), favs: stat('Favorites'),
+      };
+
+      ui.edit = menuItem('button', 'Edit profile', ICONS.edit, { type: 'button' });
+      ui.signInNote = h('span', { class: 'profile-item-note', id: 'profile-signin-note', text: 'Not available yet' });
+      // Firebase Google sign-in will hook in here: profile.signIn() is the only call this row makes.
+      ui.signIn = h('button', {
+        type: 'button', role: 'menuitem', tabindex: '-1', class: 'profile-item profile-item-signin',
+        'aria-disabled': 'true', 'aria-describedby': 'profile-signin-note',
+      }, icon(ICONS.cloud, 'nav-icon'),
+      h('span', { class: 'profile-item-text' }, h('span', { text: 'Sign in to sync across devices' }), ui.signInNote));
+
+      ui.menu = h('div', {
+        role: 'menu', id: 'profile-menu', class: 'profile-menu-items',
+        'aria-labelledby': 'profile-menu-name', 'aria-describedby': 'profile-menu-summary',
+      },
+      ui.edit,
+      menuItem('a', 'Settings', ICONS.settings, { href: 'settings.html' }),
+      menuItem('a', 'About', ICONS.about, { href: 'about.html' }),
+      h('div', { role: 'separator', class: 'profile-sep' }),
+      ui.signIn);
+
+      ui.panel = h('div', { class: 'profile-panel', id: 'profile-panel', hidden: true },
+        h('div', { class: 'profile-menu-head' }, ui.avatar,
+          h('div', { class: 'profile-menu-who' }, ui.name, ui.bio, ui.fav)),
+        h('dl', { class: 'profile-stats', 'aria-hidden': 'true' }, // spoken via the summary instead
+          ...Object.values(ui.stats).map((s) => s.node)),
+        ui.summary,
+        ui.menu);
+
+      document.body.append(ui.backdrop, ui.panel);
+
+      ui.panel.addEventListener('keydown', onMenuKeydown);
+      ui.menu.addEventListener('click', onMenuClick);
+      ui.backdrop.addEventListener('click', () => close());
+      built = true;
+    }
+
+    function render() {
+      if (!built) return;
+      const p = profile.get();
+      paintAvatar(ui.avatar, p);
+      ui.name.textContent = p.displayName;
+      ui.bio.textContent = p.bio;
+      ui.bio.hidden = !p.bio;
+      ui.fav.textContent = p.favoritePlatform ? `Favorite platform: ${p.favoritePlatform}` : '';
+      ui.fav.hidden = !p.favoritePlatform;
+
+      const games = data.all();
+      const total = games.length;
+      const completed = games.filter((g) => g.status === 'completed').length;
+      const pct = total ? Math.round((completed / total) * 100) : 0;
+      const favs = games.filter((g) => g.favorite).length;
+      ui.stats.total.value.textContent = String(total);
+      ui.stats.completed.value.textContent = String(completed);
+      ui.stats.pct.value.textContent = `${pct}%`;
+      ui.stats.favs.value.textContent = String(favs);
+      ui.summary.textContent = `${plural(total, 'game')}, ${completed} completed (${pct}%), ${plural(favs, 'favorite')}.`
+        + (p.bio ? ` ${p.bio}` : '');
+    }
+
+    /** Popover: just right of the sidebar, bottom edges lined up with the button. Sheet: CSS pins it to the bottom. */
+    function position() {
+      const style = ui.panel.style;
+      if (ui.panel.dataset.layout === 'sheet') { style.left = ''; style.bottom = ''; return; }
+      const btn = els.profile.getBoundingClientRect();
+      const side = els.sidebar ? els.sidebar.getBoundingClientRect() : btn;
+      style.left = `${Math.round(Math.max(side.right, btn.right) + 12)}px`;
+      style.bottom = `${Math.max(12, Math.round(window.innerHeight - btn.bottom))}px`;
+    }
+
+    function focusItem(index) {
+      const list = items();
+      if (!list.length) return;
+      const i = (index + list.length) % list.length;
+      list.forEach((el, n) => el.setAttribute('tabindex', n === i ? '0' : '-1'));
+      list[i].focus({ preventScroll: true });
+    }
+
+    function show({ focus = 'first' } = {}) {
+      if (open || !els.profile) return;
+      if (!built) build();
+      open = true;
+      closeSeq += 1;
+      ui.panel.getAnimations().forEach((a) => a.cancel()); // a half-finished close must not win
+      ui.backdrop.getAnimations().forEach((a) => a.cancel());
+
+      const sheet = !desktopQuery.matches;
+      ui.panel.dataset.layout = sheet ? 'sheet' : 'popover';
+      render();
+      ui.panel.hidden = false;
+      ui.backdrop.hidden = !sheet;
+      position();
+      els.profile.setAttribute('aria-expanded', 'true');
+      document.addEventListener('click', onOutsideClick, true);
+      window.addEventListener('resize', onResize);
+
+      // Movement plus fade; animate() keeps only the fade under reduced motion.
+      const ease = 'cubic-bezier(.2,.8,.2,1)';
+      if (sheet) {
+        animate(ui.backdrop, [{ opacity: 0 }, { opacity: 1 }], { duration: 220 });
+        animate(ui.panel, [{ opacity: 0.6, transform: 'translateY(100%)' }, { opacity: 1, transform: 'none' }], { duration: 340, easing: ease });
+      } else {
+        animate(ui.panel, [{ opacity: 0, transform: 'translateX(-10px) scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: ease });
+      }
+      items().forEach((el, i) => animate(el, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 220, delay: 60 + i * 30, easing: ease }));
+
+      focusItem(focus === 'last' ? items().length - 1 : 0);
+    }
+
+    function close({ returnFocus = true } = {}) {
+      if (!open) return;
+      open = false;
+      const seq = ++closeSeq;
+      els.profile.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('click', onOutsideClick, true);
+      window.removeEventListener('resize', onResize);
+      if (returnFocus) els.profile.focus({ preventScroll: true });
+
+      const sheet = ui.panel.dataset.layout === 'sheet';
+      const out = sheet
+        ? [{ opacity: 1, transform: 'none' }, { opacity: 0.6, transform: 'translateY(100%)' }]
+        : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-6px) scale(0.97)' }];
+      Promise.all([
+        animate(ui.panel, out, { duration: sheet ? 220 : 140, easing: 'ease-in', fill: 'forwards' }),
+        sheet ? animate(ui.backdrop, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }) : null,
+      ]).then(() => {
+        if (seq !== closeSeq) return; // reopened in the meantime
+        ui.panel.hidden = true;
+        ui.backdrop.hidden = true;
+        ui.panel.getAnimations().forEach((a) => a.cancel());
+        ui.backdrop.getAnimations().forEach((a) => a.cancel());
+      });
+    }
+
+    /* ----- Events ----- */
+    function onOutsideClick(e) {
+      if (ui.panel.contains(e.target) || (els.profile && els.profile.contains(e.target))) return;
+      // Clicked something you can use (a link, a button)? Let it keep focus. Otherwise return focus to the button.
+      const usable = e.target.closest && e.target.closest(FOCUSABLE);
+      close({ returnFocus: !usable });
+    }
+
+    function onResize() {
+      if (!open) return;
+      const sheet = !desktopQuery.matches;
+      if ((ui.panel.dataset.layout === 'sheet') !== sheet) close(); // crossed the 800px line
+      else position();
+    }
+
+    function onMenuKeydown(e) {
+      const list = items();
+      const index = list.indexOf(document.activeElement);
+      switch (e.key) {
+        case 'ArrowDown': e.preventDefault(); focusItem(index + 1); break;
+        case 'ArrowUp': e.preventDefault(); focusItem(index < 0 ? -1 : index - 1); break;
+        case 'Home': e.preventDefault(); focusItem(0); break;
+        case 'End': e.preventDefault(); focusItem(list.length - 1); break;
+        case 'Escape': e.preventDefault(); e.stopPropagation(); close(); break;
+        case 'Tab': e.preventDefault(); close(); break;
+        case ' ':
+          // Space activates buttons natively, but not links.
+          if (document.activeElement && document.activeElement.tagName === 'A') { e.preventDefault(); document.activeElement.click(); }
+          break;
+        default:
+      }
+    }
+
+    function onMenuClick(e) {
+      const item = e.target.closest('[role="menuitem"]');
+      if (!item) return;
+      if (item === ui.signIn) {
+        e.preventDefault();
+        profile.signIn().then((result) => {
+          if (result.ok) return; // Firebase: close the menu and refresh here.
+          ui.signInNote.textContent = 'Coming soon';
+          announce('Sign in to sync across devices is coming soon');
+        });
+        return; // a "disabled" row doesn't close the menu
+      }
+      if (item === ui.edit) {
+        close({ returnFocus: false });
+        profileDialog.open(els.profile); // the dialog returns focus to the button when it closes
+        return;
+      }
+      close({ returnFocus: false }); // a link: the browser is about to leave this page
+    }
+
+    function setup() {
+      if (!setupButton()) return;
+      on('profile', () => { renderButton(); render(); });
+      on('games', () => { if (open) render(); });
+    }
+
+    return { setup, close, isOpen: () => open };
+  })();
+
   /* ======================================================================
      12. PAGE HELPERS
      ====================================================================== */
@@ -2514,6 +3091,7 @@
 
       if (e.key === 'Escape') {
         if (nav.isOpen()) { e.preventDefault(); nav.closeNav(); return; }
+        if (profileMenu.isOpen()) { e.preventDefault(); profileMenu.close(); return; }
         const toasts = els.toasts ? els.toasts.querySelectorAll('.toast') : [];
         if (!typing && !dialogOpen && toasts.length) {
           const newest = toasts[toasts.length - 1];
@@ -2570,6 +3148,7 @@
       if (all || e.key === KEYS.motion) motion.apply();
       if (all || e.key === KEYS.theme) theme.apply();
       if (all || e.key === KEYS.view) emit('view', {});
+      if (all || e.key === KEYS.profile) profile.syncFromStorage();
     });
   }
 
@@ -2586,6 +3165,8 @@
       safe('legacy keys', () => LEGACY_KEYS.forEach((key) => storage.remove(key)));
       safe('motion', motion.apply);
       safe('theme', theme.apply);
+      safe('profile', profile.load);
+      safe('profile menu', profileMenu.setup); // before nav, which makes the button inert under the drawer
       safe('theme toggle', setupThemeToggle); // before nav, so the drawer can make it inert
       const info = safe('load', data.load) || { firstRun: false, recovered: false };
       safe('navigation', nav.setup);
@@ -2607,11 +3188,16 @@
   }
 
   window.OmniPlay = Object.freeze({
-    KEYS, PLATFORMS, STATUS_KEYS, STATUS_INFO, SEED_GAMES, ICONS, UNDO_MS,
+    KEYS, PLATFORMS, STATUS_KEYS, STATUS_INFO, SEED_GAMES, ICONS, UNDO_MS, AVATAR_COLORS, PROFILE_LIMITS,
     h, icon, uid, debounce, sleep, storage, isValidCover, safe, plural, on,
     platformText, platformWords, isCrossPlatform, onPlatform, platformMatches,
     animate, motion, theme, announce, showToast, setFocusFallback,
-    data, nav: { setRailCollapsed: nav.setRailCollapsed, isRailCollapsed: nav.isRailCollapsed },
+    data,
+    profile: Object.freeze({
+      get: profile.get, save: profile.save, replace: profile.replace, sanitize: profile.sanitizeProfile,
+      signIn: profile.signIn, isSignedIn: profile.isSignedIn,
+    }),
+    nav: { setRailCollapsed: nav.setRailCollapsed, isRailCollapsed: nav.isRailCollapsed },
     buildCard, renderCards, buildEmptyState, createCounter, setCounter, countByStatus, bindCardGrid,
     actions: { setStatus, toggleFavorite, deleteWithUndo, animateOut },
     celebrate, gameDialog, details, igdb, confirmDialog, runEntrance, addRipple, start,

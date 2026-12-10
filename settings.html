@@ -68,8 +68,12 @@
             </ul>
         </nav>
 
-        <!-- No profile page exists yet, so Profile opens Settings (it was href="#"). -->
-        <a href="settings.html" class="profile-btn">Profile</a>
+        <!-- Profile menu button. shared.js fills in the avatar initials and colour,
+             keeps aria-label in sync with the display name, and builds the menu. -->
+        <button type="button" class="profile-btn" aria-haspopup="menu" aria-expanded="false"
+            aria-controls="profile-menu" aria-label="Profile menu for Player">
+            <span class="avatar profile-btn-avatar" aria-hidden="true" data-avatar="mint">P</span>
+        </button>
     </aside>
 
     <div class="scrim" aria-hidden="true"></div>
@@ -130,7 +134,7 @@
                 <div class="data-tool">
                     <div>
                         <h3>Export library</h3>
-                        <p class="panel-note">Download all your games as a .json file, as a backup or to move to another browser.</p>
+                        <p class="panel-note">Download all your games and your profile as a .json file, as a backup or to move to another browser.</p>
                     </div>
                     <button type="button" class="btn btn-secondary" id="export-btn">Export library</button>
                 </div>
