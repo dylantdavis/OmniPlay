@@ -32,6 +32,8 @@
     <!-- shared.js first, then this page's script. Both deferred, so they run in order after the HTML is parsed. -->
     <script src="shared.js" defer></script>
     <script src="about.js" defer></script>
+    <!-- An ES module: deferred automatically, so it runs after the HTML is parsed. -->
+    <script type="module" src="about-stats.js"></script>
 </head>
 
 <body data-page="about">
@@ -82,6 +84,12 @@
         <div class="dashboard">
             <h1 data-enter>About OmniPlay</h1>
             <p data-enter>OmniPlay keeps track of the games you own across every platform, so you can see at a glance what you're playing, what you've finished and what's waiting in your backlog.</p>
+
+            <section class="panel" aria-labelledby="glance-heading" data-enter>
+                <h2 id="glance-heading">Your library at a glance</h2>
+                <!-- about-stats.js (an ES module) replaces this text with a summary of your games. -->
+                <p id="library-summary" class="panel-note">Add games to see your stats.</p>
+            </section>
 
             <section class="panel" aria-labelledby="start-heading" data-enter>
                 <h2 id="start-heading">Your library</h2>
